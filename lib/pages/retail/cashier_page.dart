@@ -18,6 +18,7 @@ import '../../core/scale.dart';
 import '../../core/search_focus.dart';
 import '../../core/session.dart';
 import '../../core/store_activity.dart';
+import '../../core/vip_price.dart';
 import '../../core/theme.dart';
 import '../../core/theme_prefs.dart';
 import '../../core/voice.dart';
@@ -46,15 +47,22 @@ class _CartLine {
   double num; // 按件为整数；称重商品为重量（3 位小数，单位见商品 danwei）
   double? price; // 单行改价（null = 按商品原价）v3.3.205
   double giftQty; // 赠送数量（0=无；称重商品单位同商品，随小票打 0 元行）v3.3.231
-  _CartLine(this.goods, this.num, {this.price, this.giftQty = 0});
+  double vipDisc; // 会员等级折扣（10=不打折，v3.3.289）；改价 price 优先于会员价
+  _CartLine(this.goods, this.num, {this.price, this.giftQty = 0, this.vipDisc = 10});
   bool get byWeight => '${goods['sell_type'] ?? 0}' == '1';
   String get unit => byWeight ? _unitOf(goods) : '';
 
   /// 商品原价（资料价，未改价时即成交价）
   double get listPrice => double.tryParse('${goods['amount'] ?? goods['price'] ?? 0}') ?? 0;
 
-  /// 成交单价：有改价用改价，否则用资料价
-  double get unitPrice => price ?? listPrice;
+  /// 会员价（等级折扣算出，v3.3.289）；无折扣时等于原价
+  double get memberPrice => VipLv.priceOf(listPrice, vipDisc);
+
+  /// 成交单价：手动改价 > 会员价 > 资料价
+  double get unitPrice => price ?? memberPrice;
+
+  /// 是否正按会员价成交（角标/小票「会员价」标注用）
+  bool get isVipPriced => price == null && vipDisc > 0 && vipDisc < 10 && listPrice > 0;
 
   /// 应付数量（v3.3.235 按赠送计价模式）：
   /// - 含赠送模式（默认）：数量 − 赠送（数量=顾客拿走总量，收钱扣掉赠送）
@@ -108,6 +116,24 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
   // 购物车本地持久化（v3.3.255）：切页面/重启不丢，删除或清空才消失
   static const _cartPersistKey = 'retail_cart';
   Map? vip; // 选中的会员
+  double _vipDisc = 10; // 会员等级折扣（v3.3.289）：10=不打折；vip 变化时同步进购物车各行
+  bool get _vipDiscOn => _vipDisc > 0 && _vipDisc < 10;
+
+  /// 会员变化统一入口：更新折扣并把购物车已有行按会员价重算（v3.3.289）
+  void _setVip(Map? v) {
+    vip = v;
+    _vipDisc = VipLv.discountFor(v, wenxunId: Session.wenxunId);
+    for (final l in cart) {
+      l.vipDisc = _vipDisc;
+    }
+  }
+
+  /// 会员价角标显示条件：开关联动 + 会员已选且等级有折扣
+  bool get _showVipBadge => DisplayPrefs.showVipBadge.value && vip != null && _vipDiscOn;
+
+  /// 商品会员价（无折扣返回原价）
+  double _memberPriceOf(Map g) => VipLv.priceOf(_price(g), _vipDisc);
+
   int couponSel = 0; // 优惠券档位（v3.3.242）：0未选 1=5元券 2=8.4元券(满16.8)，互斥单选
   bool get couponOn => couponSel > 0; // 兼容旧引用（v3.3.219 语义：有券在用）
   double wholeRate = 0; // 整单折扣（v3.3.246）：8.5 = 8.5折，0 无；与整单改价互斥
@@ -130,12 +156,14 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     DisplayPrefs.goodsCols.addListener(_onDisplayChanged);
     DisplayPrefs.goodsImage.addListener(_onDisplayChanged); // 显示/不显示商品图片
     DisplayPrefs.goodsSort.addListener(_onDisplayChanged); // 商品排序改动即时刷新（v3.3.266）
+    DisplayPrefs.showVipBadge.addListener(_onDisplayChanged); // 会员价角标开关即时刷新（v3.3.289）
     ThemePrefs.skinId.addListener(_onDisplayChanged); // 主体风格换色即时刷新
     _initScaleBar(); // 常驻称重条（v3.3.207，仅 Windows/安卓；mac 保持原样）
     // 副屏（客显）：把当前购物车实时推到第二块屏，600ms 一次，未开副屏时为无操作
     _cdTimer = Timer.periodic(const Duration(milliseconds: 600), (_) => _publishCd());
     _loadHolds();
     _loadCartLocal(); // 恢复上次未结算的购物车（v3.3.255）
+    VipLv.ensure(Session.wenxunId); // 预取会员等级折扣表（v3.3.289，失败静默）
     _load();
     // 店铺活动（v3.3.222）：加载 + 监听，设置里改完回来自动生效
     ActivityStore.list.addListener(_onActivityChanged);
@@ -182,6 +210,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     DisplayPrefs.goodsCols.removeListener(_onDisplayChanged);
     DisplayPrefs.goodsImage.removeListener(_onDisplayChanged);
     DisplayPrefs.goodsSort.removeListener(_onDisplayChanged);
+    DisplayPrefs.showVipBadge.removeListener(_onDisplayChanged);
     ThemePrefs.skinId.removeListener(_onDisplayChanged);
     ActivityStore.list.removeListener(_onActivityChanged);
     GiftMode.value.removeListener(_onGiftModeChanged);
@@ -577,7 +606,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     if (i > -1) {
       cart[i].num += qty;
     } else {
-      cart.add(_CartLine(g, qty));
+      cart.add(_CartLine(g, qty, vipDisc: _vipDisc)); // 带当前会员折扣（v3.3.289）
     }
     setState(() {});
     _saveCartLocal();
@@ -592,7 +621,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
       context: context,
       builder: (_) => WeighDialog(
         title: '${g['title']}',
-        price: _price(g),
+        price: _memberPriceOf(g), // 有会员价按会员价称重计价（v3.3.289）
         unit: _unitOf(g),
         initial: cur,
       ),
@@ -602,7 +631,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
       if (i > -1) {
         cart[i].num = w; // 已有行：改成新重量
       } else {
-        cart.add(_CartLine(g, w));
+        cart.add(_CartLine(g, w, vipDisc: _vipDisc)); // 带当前会员折扣（v3.3.289）
       }
     });
     _saveCartLocal();
@@ -700,7 +729,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     setState(() => cart.removeAt(i));
     _saveCartLocal();
     // 该行删掉后若购物车空了，会员也一并清掉
-    if (cart.isEmpty && vip != null) setState(() => vip = null);
+    if (cart.isEmpty && vip != null) setState(() => _setVip(null));
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger?.hideCurrentSnackBar();
     messenger?.showSnackBar(SnackBar(
@@ -736,6 +765,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     setState(() {
       cart.clear();
       vip = null;
+      _vipDisc = 10;
       couponSel = 0; // 优惠券随清空重置（v3.3.219）
       wholeRate = 0; // 整单折扣随清空重置（v3.3.246）
       wholePrice = 0; // 整单改价随清空重置（v3.3.246）
@@ -816,16 +846,30 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
             (m['num'] as num?)?.toDouble() ?? 1,
             price: (m['price'] as num?)?.toDouble(),
             giftQty: (m['gift_qty'] as num?)?.toDouble() ?? 0,
+            vipDisc: (m['vip_disc'] as num?)?.toDouble() ?? 10,
           ));
         }
       });
+      _loadVipLv(); // 等级表就绪后按当前会员重算各行会员价（v3.3.289）
+    });
+  }
+
+  /// 预取会员等级折扣表；就绪后刷新购物车行（v3.3.289）
+  Future<void> _loadVipLv() async {
+    await VipLv.ensure(Session.wenxunId);
+    if (!mounted) return;
+    setState(() {
+      _vipDisc = VipLv.discountFor(vip, wenxunId: Session.wenxunId);
+      for (final l in cart) {
+        l.vipDisc = _vipDisc;
+      }
     });
   }
 
   void _saveCartLocal() {
     CartStore.save(_cartPersistKey, [
       for (final l in cart)
-        {'goods': l.goods, 'num': l.num, 'price': l.price, 'gift_qty': l.giftQty},
+        {'goods': l.goods, 'num': l.num, 'price': l.price, 'gift_qty': l.giftQty, 'vip_disc': l.vipDisc},
     ]);
   }
 
@@ -861,11 +905,12 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
       holds.insert(0, {
         'time': t,
         'vip': vip,
-        'items': cart.map((l) => {'goods': l.goods, 'num': l.num, 'price': l.price, 'gift_qty': l.giftQty}).toList(),
+        'items': cart.map((l) => {'goods': l.goods, 'num': l.num, 'price': l.price, 'gift_qty': l.giftQty, 'vip_disc': l.vipDisc}).toList(),
       });
       if (holds.length > 20) holds.removeLast(); // 最多 20 单，超出丢最旧
       cart.clear();
       vip = null;
+      _vipDisc = 10;
       wholeRate = 0; // 挂单不携带整单折扣（v3.3.246）
       wholePrice = 0;
     });
@@ -928,7 +973,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
       cart
         ..clear()
         ..addAll(items);
-      vip = v;
+      _setVip(v); // 取单恢复会员并按其等级重算各行会员价（v3.3.289）
       holds.remove(h);
       couponSel = 0; // 取单重置优惠券（v3.3.219）
       wholeRate = 0; // 取单重置整单折扣/改价（v3.3.246）
@@ -1145,7 +1190,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
                 for (final g in act.gifts)
                   {'name': g.title, 'quantity': g.qty, 'unit': g.byWeight ? g.unit : '', 'byWeight': g.byWeight},
               ],
-              cart: cart.map((l) => {'name': l.goods['title'], 'price': l.unitPrice, 'quantity': l.payNum, 'unit': l.byWeight ? l.unit : '', 'gift_qty': l.giftQty}).toList(),
+              cart: cart.map((l) => {'name': l.goods['title'], 'price': l.unitPrice, 'quantity': l.payNum, 'unit': l.byWeight ? l.unit : '', 'gift_qty': l.giftQty, if (l.isVipPriced) 'vip_priced': 1}).toList(),
               vipName: '${vip!['name'] ?? vip!['xm'] ?? ''}', // 会员昵称/手机号（v3.3.249）
               vipPhone: '${vip!['phone'] ?? ''}',
               vipBalance: balAfter, // 卡内余额（会员支付专用）
@@ -1202,7 +1247,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
               for (final g in act.gifts)
                 {'name': g.title, 'quantity': g.qty, 'unit': g.byWeight ? g.unit : '', 'byWeight': g.byWeight},
             ],
-            cart: cart.map((l) => {'name': l.goods['title'], 'price': l.unitPrice, 'quantity': l.payNum, 'unit': l.byWeight ? l.unit : '', 'gift_qty': l.giftQty}).toList(),
+            cart: cart.map((l) => {'name': l.goods['title'], 'price': l.unitPrice, 'quantity': l.payNum, 'unit': l.byWeight ? l.unit : '', 'gift_qty': l.giftQty, if (l.isVipPriced) 'vip_priced': 1}).toList(),
             // 选中会员时打「会员」行（v3.3.249）；余额只在会员支付分支打
             vipName: vip == null ? '' : '${vip!['name'] ?? vip!['xm'] ?? ''}',
             vipPhone: vip == null ? '' : '${vip!['phone'] ?? ''}',
@@ -1237,7 +1282,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
       if (!mounted) return;
       for (final v in list) {
         if ('${v['id']}' == '${vip!['id']}') {
-          setState(() => vip = v as Map);
+          setState(() => _setVip(v as Map));
           return;
         }
       }
@@ -1258,7 +1303,10 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
   // ==================== 选会员 ====================
   Future<void> _pickVip() async {
     final picked = await showDialog<Map>(context: context, builder: (_) => const RetailVipPickerDialog());
-    if (picked != null) setState(() => vip = picked);
+    if (picked == null || !mounted) return;
+    await VipLv.ensure(Session.wenxunId); // 等级表未就绪先取一次，确保会员价立即生效（v3.3.289）
+    if (!mounted) return;
+    setState(() => _setVip(picked));
   }
 
   @override
@@ -1558,7 +1606,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
         const SizedBox(width: 4),
         // 关闭（清除选中会员）
         InkWell(
-          onTap: () => setState(() => vip = null),
+          onTap: () => setState(() => _setVip(null)),
           borderRadius: BorderRadius.circular(14),
           child: const SizedBox(width: 28, height: 28,
               child: Icon(Icons.close, size: 16, color: PosTheme.textHint)),
@@ -1649,8 +1697,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
             ]),
           ),
           const SizedBox(width: 12),
-          Text('¥${Fmt.money(_price(g))}',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: PosTheme.textMain)),
+          _cardPriceText(g, 1.0, fontSize: 15, weighted: false, small: true),
           const SizedBox(width: 8),
           Icon(Icons.add_circle_outline_rounded, size: 24, color: PosTheme.accentLive),
         ]),
@@ -1908,7 +1955,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
         if (i > -1) {
           cart[i].num = double.parse((cart[i].num + tag.kg).toStringAsFixed(3)); // 同商品连续扫：累加
         } else {
-          cart.add(_CartLine(h, tag.kg));
+          cart.add(_CartLine(h, tag.kg, vipDisc: _vipDisc)); // 带当前会员折扣（v3.3.289）
         }
       });
       _saveCartLocal();
@@ -2040,6 +2087,50 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
 
   // 商品卡片字体（v3.3.193 设置 → 显示设置）：小 0.85 / 标准 1.0 / 大 1.2 / 特大 1.4
   // 图片开关（v3.3.196）：显示图片 = 上图下文；不显示 = 纯文字卡片（左侧主色竖条 + 大字名称 + 价格 + 规格角标）
+  /// 商品卡价格文本（v3.3.289）：选中会员且有等级折扣时显示会员价 + 原价划线
+  Widget _cardPriceText(Map g, double f, {required double fontSize, required bool weighted, bool small = false}) {
+    final orig = _price(g);
+    final vipP = _memberPriceOf(g);
+    final hasVip = vip != null && _vipDiscOn && vipP != orig;
+    if (!hasVip) {
+      return Text(weighted ? '¥${Fmt.money(orig)}/${_unitOf(g)}' : '¥${Fmt.money(orig)}',
+          maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: fontSize * f, color: PosTheme.accentLive, fontWeight: FontWeight.w800));
+    }
+    return Row(children: [
+      Flexible(
+        child: Text(weighted ? '¥${Fmt.money(vipP)}/${_unitOf(g)}' : '¥${Fmt.money(vipP)}',
+            maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: fontSize * f, color: PosTheme.accentLive, fontWeight: FontWeight.w800)),
+      ),
+      const SizedBox(width: 5),
+      Text('¥${Fmt.money(orig)}',
+          maxLines: 1,
+          style: TextStyle(
+              fontSize: (small ? 11 : 12) * f,
+              color: PosTheme.textHint,
+              decoration: TextDecoration.lineThrough,
+              decorationColor: PosTheme.textHint)),
+    ]);
+  }
+
+  /// 会员价角标（v3.3.289）：金色渐变胶囊「会员 ¥xx」，右上角；关闭开关或无折扣时不显示
+  Widget? _vipCornerBadge(Map g) {
+    if (!_showVipBadge) return null;
+    final vipP = _memberPriceOf(g);
+    if (vipP == _price(g)) return null;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xFFFFB13D), Color(0xFFFF6A00)]),
+        borderRadius: BorderRadius.circular(9),
+        boxShadow: [BoxShadow(color: const Color(0xFFFF6A00).withValues(alpha: 0.32), blurRadius: 4, offset: const Offset(0, 1))],
+      ),
+      child: Text('会员 ¥${Fmt.money(vipP)}',
+          style: const TextStyle(fontSize: 10.5, color: Colors.white, fontWeight: FontWeight.w800, height: 1.15)),
+    );
+  }
+
   Widget _goodsCard(Map g) {
     final f = DisplayPrefs.goodsFontFactor;
     final withImg = DisplayPrefs.goodsImage.value;
@@ -2069,9 +2160,15 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
               borderRadius: BorderRadius.circular(10),
               child: RetailGoodsImage(urls: _imgUrls(g)),
             ),
+            if (_vipCornerBadge(g) != null)
+              Positioned(
+                top: 0, right: 0,
+                child: _vipCornerBadge(g)!,
+              ),
             if (_hasSpecs(g))
               Positioned(
-                top: 6, right: 6,
+                top: _vipCornerBadge(g) != null ? 34 : 6, // 会员角标占用右上时顺延（v3.3.289）
+                right: 6,
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                   decoration: BoxDecoration(color: PosTheme.accentLive, borderRadius: BorderRadius.circular(6)),
@@ -2093,9 +2190,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
       const SizedBox(height: 8),
       Text('${g['title']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5 * f, fontWeight: FontWeight.w500)),
       const SizedBox(height: 3),
-      Text(_isWeighted(g) ? '¥${Fmt.money(_price(g))}/${_unitOf(g)}' : '¥${Fmt.money(_price(g))}',
-          maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 17 * f, color: PosTheme.accentLive, fontWeight: FontWeight.w800)),
+      _cardPriceText(g, f, fontSize: 17, weighted: _isWeighted(g)),
     ]);
   }
 
@@ -2104,6 +2199,12 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     return ClipRRect(
       borderRadius: BorderRadius.circular(13),
       child: Stack(children: [
+        // 右上角会员价角标（v3.3.289）
+        if (_vipCornerBadge(g) != null)
+          Positioned(
+            top: 0, right: 0,
+            child: _vipCornerBadge(g)!,
+          ),
         // 左侧主色竖条（顶部实色到底部渐隐），让纯文字卡不显得空
         Positioned(
           left: 0, top: 0, bottom: 0,
@@ -2136,13 +2237,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
               final showTags = c.maxWidth >= 110 && (_isWeighted(g) || _hasSpecs(g));
               return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 Expanded(
-                  child: Text(_isWeighted(g) ? '¥${Fmt.money(_price(g))}/${_unitOf(g)}' : '¥${Fmt.money(_price(g))}',
-                      maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 19 * f,
-                          height: 1.1,
-                          color: PosTheme.accentLive,
-                          fontWeight: FontWeight.w800)),
+                  child: _cardPriceText(g, f, fontSize: 19, weighted: _isWeighted(g)),
                 ),
                 if (showTags)
                   Flexible(
@@ -2221,8 +2316,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
                           style: const TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
                     ),
                   const SizedBox(height: 5),
-                  Text(_isWeighted(g) ? '¥${Fmt.money(_price(g))}/${_unitOf(g)}' : '¥${Fmt.money(_price(g))}',
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: PosTheme.accentLive)),
+                  _cardPriceText(g, 1.0, fontSize: 17, weighted: _isWeighted(g)),
                 ]),
               ),
               const SizedBox(width: 10),
@@ -2332,7 +2426,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
                   ),
                   const SizedBox(width: 6),
                   InkWell(
-                    onTap: () => setState(() => vip = null),
+                    onTap: () => setState(() => _setVip(null)),
                     borderRadius: BorderRadius.circular(16),
                     child: const SizedBox(width: 32, height: 32, child: Icon(Icons.close, size: 20, color: PosTheme.textHint)),
                   ),
@@ -2380,6 +2474,9 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
                               if (l.price != null) ...[
                                 const SizedBox(width: 5),
                                 _lineTag('改价', PosTheme.accentLive),
+                              ] else if (l.isVipPriced) ...[
+                                const SizedBox(width: 5),
+                                _lineTag('会员价', const Color(0xFFFF6A00)),
                               ],
                               const SizedBox(width: 6),
                               Text('¥${Fmt.money(l.unitPrice * l.payNum)}', textAlign: TextAlign.right,

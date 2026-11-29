@@ -364,7 +364,8 @@ class CloudPrinter {
       final sub = price * qty;
       // 称重行：0.525kg × 18.00；按件行：x2
       final qtyTxt = unit.isNotEmpty ? '${_qtyStr(qty)}$unit' : 'x${qty.round()}';
-      sb.writeln('$name');
+      final vipTag = '${g['vip_priced'] ?? 0}' == '1' ? '(会员价)' : '';
+      sb.writeln('$name$vipTag');
       sb.writeln('  ¥${Fmt.money(price)} $qtyTxt   ¥${Fmt.money(sub)}');
       // 单行赠送数量（v3.3.231）：买2送1 / 买0.5kg送0.25kg，0 元行
       final gift = double.tryParse('${g['gift_qty'] ?? 0}') ?? 0;

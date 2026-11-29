@@ -1620,7 +1620,40 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ]),
       ),
-      // 2.6 商超版 · 扫码直接收款（v3.3.282，商户自定义开关；只有商超版 hangye=4 显示）
+      // 2.6 会员价角标（v3.3.289）：选中会员且等级有折扣时商品卡右上角显示
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 4),
+        decoration: BoxDecoration(color: const Color(0xFFF7F8FA), borderRadius: BorderRadius.circular(10)),
+        child: Row(children: [
+          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(height: 10),
+            Text('会员价角标', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            SizedBox(height: 3),
+            Text('选中会员后，收银页有会员价（按会员等级折扣）的商品卡右上角显示金色'
+                '「会员 ¥xx」角标，价格同时显示会员价与原价划线，方便收银员识别。关闭后仅价格变化不显示角标。',
+                style: TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
+            SizedBox(height: 10),
+          ])),
+          ValueListenableBuilder<bool>(
+            valueListenable: DisplayPrefs.showVipBadge,
+            builder: (context, on, __) => SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: true, label: Text('显示', style: TextStyle(fontSize: 13))),
+                ButtonSegment(value: false, label: Text('关闭', style: TextStyle(fontSize: 13))),
+              ],
+              selected: {on},
+              showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                selectedBackgroundColor: PosTheme.accentLive,
+                selectedForegroundColor: Colors.white,
+                foregroundColor: PosTheme.textSub,
+              ),
+              onSelectionChanged: (sel) => DisplayPrefs.setShowVipBadge(sel.first),
+            ),
+          ),
+        ]),
+      ),
+      // 2.7 商超版 · 扫码直接收款（v3.3.282，商户自定义开关；只有商超版 hangye=4 显示）
       if (Session.hangye == 4) ...[
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 4),

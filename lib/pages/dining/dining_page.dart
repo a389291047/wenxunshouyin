@@ -13,6 +13,7 @@ import '../../core/search_focus.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../core/voice.dart';
+import '../../core/vip_price.dart';
 import '../../ui/brand_logos.dart';
 import '../../ui/no_code_goods.dart';
 import '../../ui/receipt_preview.dart';
@@ -1387,6 +1388,14 @@ class _TableBillDialogState extends State<_TableBillDialog> {
   List dishes = [];
   int catId = 0; // 0=全部（v3.3.274 默认显示所有商品），>0 为具体分类 id
   Map? vip; // 结账选中的会员（会员余额支付用）
+  double _vipDisc = 10; // 会员等级折扣（v3.3.289）：10=不打折
+  bool get _vipDiscOn => _vipDisc > 0 && _vipDisc < 10;
+
+  /// 菜品会员价（无折扣返回原价，v3.3.289）
+  double _dishVipPrice(Map g) {
+    final orig = double.tryParse('${g['amount'] ?? g['price']}') ?? 0;
+    return VipLv.priceOf(orig, _vipDisc);
+  }
   String orderRemark = ''; // 整单备注（v3.3.71）
   // 商品搜索（名称/简拼，v3.3.75）
   final searchCtrl = TextEditingController();
@@ -2222,7 +2231,12 @@ class _TableBillDialogState extends State<_TableBillDialog> {
   Future<void> _settleExec(Map adj) async {
     final picked = '${adj['method'] ?? ''}';
     if (picked.isEmpty) return;
-    setState(() => vip = adj['vip'] as Map?); // 弹窗内选择的会员回写面板（余额校验/落库用）
+    final _newVip = adj['vip'] as Map?;
+    await VipLv.ensure(Session.wenxunId);
+    setState(() {
+      vip = _newVip; // 弹窗内选择的会员回写面板（余额校验/落库用）
+      _vipDisc = VipLv.discountFor(vip, wenxunId: Session.wenxunId); // 会员等级折扣（v3.3.289）
+    });
     final finalTotal = (adj['final'] as double?) ?? billTotal;
     final kaitaiFee = (adj['kaitai_fee'] as double?) ?? 0;
     final teaFee = (adj['tea_fee'] as double?) ?? 0;
@@ -2782,6 +2796,21 @@ class _TableBillDialogState extends State<_TableBillDialog> {
                           borderRadius: BorderRadius.circular(8),
                           child: RetailGoodsImage(urls: _dishImgUrls(g)),
                         )),
+                        // 会员价角标（v3.3.289）：面板已选会员且等级有折扣时显示
+                        if (vip != null && _vipDiscOn && _dishVipPrice(g) != (double.tryParse('${g['amount'] ?? g['price']}') ?? 0))
+                          Positioned(
+                            right: 0, top: 0,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(colors: [Color(0xFFFFB13D), Color(0xFFFF6A00)]),
+                                borderRadius: const BorderRadius.only(topRight: Radius.circular(8), bottomLeft: Radius.circular(8)),
+                                boxShadow: [BoxShadow(color: const Color(0xFFFF6A00).withValues(alpha: 0.3), blurRadius: 4, offset: const Offset(0, 1))],
+                              ),
+                              child: Text('会员 ¥${Fmt.money(_dishVipPrice(g))}',
+                                  style: const TextStyle(fontSize: 10.5, color: Colors.white, fontWeight: FontWeight.w800)),
+                            ),
+                          ),
                         // 多规格角标（1122）：提示需弹规格选择
                         if (_hasSpecs(g))
                           Positioned(
@@ -2799,7 +2828,20 @@ class _TableBillDialogState extends State<_TableBillDialog> {
                       const SizedBox(height: 5),
                       Text('${g['title']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 2),
-                      Text('¥${Fmt.money(g['amount'] ?? g['price'])}', style: const TextStyle(fontSize: 13.5, color: PosTheme.accent, fontWeight: FontWeight.w800)),
+                      Builder(builder: (_) {
+                        final orig = double.tryParse('${g['amount'] ?? g['price']}') ?? 0;
+                        final vp = _dishVipPrice(g);
+                        final hasVip = vip != null && _vipDiscOn && vp != orig;
+                        if (!hasVip) {
+                          return Text('¥${Fmt.money(orig)}', style: const TextStyle(fontSize: 13.5, color: PosTheme.accent, fontWeight: FontWeight.w800));
+                        }
+                        return Row(children: [
+                          Text('¥${Fmt.money(vp)}', style: const TextStyle(fontSize: 13.5, color: PosTheme.accent, fontWeight: FontWeight.w800)),
+                          const SizedBox(width: 4),
+                          Flexible(child: Text('¥${Fmt.money(orig)}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 10.5, color: PosTheme.textHint, decoration: TextDecoration.lineThrough, decorationColor: PosTheme.textHint))),
+                        ]);
+                      }),
                     ]),
                   ),
                 ),
@@ -3656,7 +3698,14 @@ class _SettlePayDialogState extends State<_SettlePayDialog> {
   Future<void> _pickVip() async {
     final p = await showDialog<Map>(context: context, builder: (_) => const _DiningVipPicker());
     if (p == null || !mounted) return;
-    setState(() => vip = p);
+    await VipLv.ensure(Session.wenxunId);
+    if (!mounted) return;
+    setState(() {
+      vip = p;
+      // 会员等级自动折扣（v3.3.289）：收银员未手动选折扣时自动套等级折扣
+      final d = VipLv.discountFor(vip, wenxunId: Session.wenxunId);
+      if (d < 10 && rate == 10) rate = d;
+    });
   }
 
   /// 会员充值（v3.3.164）：结账弹窗内直接充值，成功后【不关闭结账界面】，
@@ -3711,6 +3760,13 @@ class _SettlePayDialogState extends State<_SettlePayDialog> {
     remarkCtrl.text = widget.initialRemark;
     vip = widget.vip;
     remarkOpen = widget.initialRemark.trim().isNotEmpty; // 已有备注自动展开显示
+    // 会员等级自动折扣（v3.3.289）：带入会员且未手动折扣时，自动套等级折扣
+    if (vip != null) {
+      VipLv.ensure(Session.wenxunId).then((_) {
+        final d = VipLv.discountFor(vip, wenxunId: Session.wenxunId);
+        if (mounted && d < 10 && rate == 10) setState(() => rate = d);
+      });
+    }
     PayMethods.load().then((o) {
       if (mounted) setState(() => methodOrder = o);
     });

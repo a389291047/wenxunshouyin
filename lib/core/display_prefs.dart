@@ -30,6 +30,7 @@ class DisplayPrefs {
     goodsImage.value = sp.getBool(prefGoodsImage) ?? true;
     cartNewestFirst.value = sp.getBool(prefCartNewestFirst) ?? false;
     marketDirectPay.value = sp.getBool(prefMarketDirectPay) ?? true;
+    showVipBadge.value = sp.getBool(prefShowVipBadge) ?? true;
     await _loadGoodsSort(sp);
   }
 
@@ -75,6 +76,17 @@ class DisplayPrefs {
     marketDirectPay.value = v;
     final sp = await SharedPreferences.getInstance();
     await sp.setBool(prefMarketDirectPay, v);
+  }
+
+  /// 会员价角标（v3.3.289，商户自定义开关）：选中会员且等级有折扣时，
+  /// 有会员价的商品卡右上角显示会员价角标。默认开启。
+  static const prefShowVipBadge = 'display_vip_badge';
+  static final ValueNotifier<bool> showVipBadge = ValueNotifier(true);
+
+  static Future<void> setShowVipBadge(bool v) async {
+    showVipBadge.value = v;
+    final sp = await SharedPreferences.getInstance();
+    await sp.setBool(prefShowVipBadge, v);
   }
 
   // ===== 购物车排序（v3.3.243）：false=顺序（先点的在前），true=倒序（最后点的在最上） =====
