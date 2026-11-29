@@ -14,6 +14,7 @@ import '../../core/search_focus.dart';
 import '../../core/session.dart';
 import '../../core/store_activity.dart';
 import '../../core/theme.dart';
+import '../../core/vip_price.dart';
 import '../../ui/vip_recharge.dart';
 import '../../ui/cart_line_dialog.dart';
 import '../../ui/widgets.dart';
@@ -41,13 +42,20 @@ class FreshColors {
 class _CartLine {
   final Map goods;
   int num;
-  double? price; // 单行改价（null = 按商品原价）v3.3.205
+  double? price; // 单行改价（null = 按商品原价/会员价）v3.3.205
   double giftQty = 0; // 赠送数量（0=无；称重商品单位同商品，随小票打 0 元行）v3.3.231
-  _CartLine(this.goods, this.num);
+  double vipDisc; // 会员等级折扣（10=不打折，v3.3.289）；改价 price 优先于会员价
+  _CartLine(this.goods, this.num, {this.vipDisc = 10});
   double get listPrice => double.tryParse('${goods['amount'] ?? goods['price'] ?? 0}') ?? 0;
 
-  /// 成交单价：有改价用改价，否则用资料价
-  double get unitPrice => price ?? listPrice;
+  /// 会员价：按等级折扣换算（无折扣时=原价）
+  double get memberPrice => VipLv.priceOf(listPrice, vipDisc);
+
+  /// 本行是否按会员价成交（改价优先，改价行不算）
+  bool get isVipPriced => price == null && vipDisc > 0 && vipDisc < 10 && listPrice > 0;
+
+  /// 成交单价：改价 > 会员价 > 资料价
+  double get unitPrice => price ?? memberPrice;
 
   /// 应付数量（v3.3.235 按赠送计价模式）：
   /// - 含赠送模式（默认）：数量 − 赠送（数量=顾客拿走总量，收钱扣掉赠送）
@@ -92,6 +100,23 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
   // 购物车本地持久化（v3.3.255）：切页面/重启不丢，删除或清空才消失
   static const _cartPersistKey = 'fresh_cart';
   Map? vip;
+  double _vipDisc = 10; // 会员等级折扣（v3.3.289）：10=不打折；vip 变化时同步进购物车各行
+  bool get _vipDiscOn => _vipDisc > 0 && _vipDisc < 10;
+
+  /// 会员变化统一入口：更新折扣并把购物车已有行按会员价重算（v3.3.289）
+  void _setVip(Map? v) {
+    vip = v;
+    _vipDisc = VipLv.discountFor(v, wenxunId: Session.wenxunId);
+    for (final l in cart) {
+      l.vipDisc = _vipDisc;
+    }
+  }
+
+  /// 会员价角标显示条件：开关联动 + 会员已选且等级有折扣
+  bool get _showVipBadge => DisplayPrefs.showVipBadge.value && vip != null && _vipDiscOn;
+
+  /// 商品会员价（无折扣返回原价）
+  double _memberPriceOf(Map g) => VipLv.priceOf(_price(g), _vipDisc);
 
   Timer? _cdTimer; // 副屏（客显）推送（v3.3.209）
 
@@ -102,6 +127,7 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
     _cdTimer = Timer.periodic(const Duration(milliseconds: 600), (_) => _publishCd());
     _loadCartLocal(); // 恢复上次未结算的购物车（v3.3.255）
     _load();
+    VipLv.ensure(Session.wenxunId); // 预取会员等级折扣表（v3.3.289，失败静默可重试）
     // 店铺活动（v3.3.222）：生鲜同样支持满减/买赠
     ActivityStore.list.addListener(_onActivityChanged);
     ActivityStore.ensure();
@@ -110,6 +136,8 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
     GiftMode.value.addListener(_onGiftModeChanged);
     // 商品排序（v3.3.266）：设置里改动即时刷新生鲜商品区
     DisplayPrefs.goodsSort.addListener(_onGiftModeChanged);
+    // 会员价角标开关（v3.3.289）：设置里切换即时刷新商品卡
+    DisplayPrefs.showVipBadge.addListener(_onGiftModeChanged);
   }
 
   void _onGiftModeChanged() {
@@ -148,6 +176,7 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
     ActivityStore.list.removeListener(_onActivityChanged);
     GiftMode.value.removeListener(_onGiftModeChanged);
     DisplayPrefs.goodsSort.removeListener(_onGiftModeChanged);
+    DisplayPrefs.showVipBadge.removeListener(_onGiftModeChanged);
     searchKeeper.dispose();
     super.dispose();
   }
@@ -286,7 +315,7 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
     if (i > -1) {
       cart[i].num++;
     } else {
-      cart.add(_CartLine(g, 1));
+      cart.add(_CartLine(g, 1, vipDisc: _vipDisc)); // 带当前会员折扣（v3.3.289）
     }
     setState(() {});
     _saveCartLocal();
@@ -369,7 +398,7 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
     if (i < 0) return;
     setState(() => cart.removeAt(i));
     _saveCartLocal();
-    if (cart.isEmpty && vip != null) setState(() => vip = null);
+    if (cart.isEmpty && vip != null) setState(() => _setVip(null));
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger?.hideCurrentSnackBar();
     messenger?.showSnackBar(SnackBar(
@@ -391,7 +420,7 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
 
   void _clearCart() {
     if (cart.isEmpty) return;
-    setState(() { cart.clear(); vip = null; });
+    setState(() { cart.clear(); _setVip(null); });
     _saveCartLocal();
   }
 
@@ -408,15 +437,29 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
           final l = cart.last;
           if ((m['price'] as num?) != null) l.price = (m['price'] as num).toDouble();
           l.giftQty = (m['gift_qty'] as num?)?.toDouble() ?? 0;
+          l.vipDisc = (m['vip_disc'] as num?)?.toDouble() ?? 10;
         }
       });
+      _loadVipLv(); // 等级表就绪后按当前会员重算各行会员价（v3.3.289）
+    });
+  }
+
+  /// 等级表就绪后按当前会员重算各行会员价（v3.3.289）
+  Future<void> _loadVipLv() async {
+    await VipLv.ensure(Session.wenxunId);
+    if (!mounted || vip == null) return;
+    setState(() {
+      _vipDisc = VipLv.discountFor(vip, wenxunId: Session.wenxunId);
+      for (final l in cart) {
+        l.vipDisc = _vipDisc;
+      }
     });
   }
 
   void _saveCartLocal() {
     CartStore.save(_cartPersistKey, [
       for (final l in cart)
-        {'goods': l.goods, 'num': l.num, 'price': l.price, 'gift_qty': l.giftQty},
+        {'goods': l.goods, 'num': l.num, 'price': l.price, 'gift_qty': l.giftQty, 'vip_disc': l.vipDisc},
     ]);
   }
 
@@ -620,7 +663,7 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
             for (final g in act.gifts)
               {'name': g.title, 'quantity': g.qty, 'unit': g.byWeight ? g.unit : '', 'byWeight': g.byWeight},
           ],
-          cart: cart.map((l) => {'name': l.goods['title'], 'price': l.unitPrice, 'quantity': l.payNum, 'unit': l.byWeight ? l.unit : '', 'gift_qty': l.giftQty}).toList(),
+          cart: cart.map((l) => {'name': l.goods['title'], 'price': l.unitPrice, 'quantity': l.payNum, 'unit': l.byWeight ? l.unit : '', 'gift_qty': l.giftQty, if (l.isVipPriced) 'vip_priced': 1}).toList(),
         ),
         alsoCloud: hasWeigh, // 称重订单本地出票后云打印机同步一份（v3.3.214）
       ).catchError((_) => <String, dynamic>{});
@@ -680,7 +723,7 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
       if (!mounted) return;
       for (final v in list) {
         if ('${v['id']}' == '${vip!['id']}') {
-          setState(() => vip = v as Map);
+          setState(() => _setVip(v as Map));
           return;
         }
       }
@@ -699,7 +742,10 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
 
   Future<void> _pickVip() async {
     final picked = await showDialog<Map>(context: context, builder: (_) => const RetailVipPickerDialog());
-    if (picked != null) setState(() => vip = picked);
+    if (picked == null || !mounted) return;
+    await VipLv.ensure(Session.wenxunId); // 等级表未就绪先取一次，确保会员价立即生效（v3.3.289）
+    if (!mounted) return;
+    setState(() => _setVip(picked));
   }
 
   @override
@@ -879,9 +925,16 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
                     borderRadius: BorderRadius.circular(12),
                     child: RetailGoodsImage(urls: _imgUrls(g)),
                   ),
-                  if (_hasSpecs(g))
+                  // 会员价角标（v3.3.289）：右上角金色胶囊；占用时多规格角标顺延
+                  if (_vipCornerBadge(g) != null)
                     Positioned(
                       top: 6, right: 6,
+                      child: _vipCornerBadge(g)!,
+                    ),
+                  if (_hasSpecs(g))
+                    Positioned(
+                      top: _vipCornerBadge(g) != null ? 34 : 6,
+                      right: 6,
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(color: FreshColors.accent, borderRadius: BorderRadius.circular(6)),
@@ -895,7 +948,7 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
             Text('${g['title']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
             const SizedBox(height: 3),
             Row(children: [
-              Text('¥${Fmt.money(_price(g))}', style: const TextStyle(fontSize: 17, color: FreshColors.accent, fontWeight: FontWeight.w800)),
+              Flexible(child: _freshPriceText(g)),
               const SizedBox(width: 3),
               Text('/${_unit(g)}', style: const TextStyle(fontSize: 12, color: PosTheme.textHint)),
               const Spacer(),
@@ -908,6 +961,45 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
           ]),
         ),
       ),
+    );
+  }
+
+  /// 商品卡价格（v3.3.289）：选中会员且有等级折扣时显示会员价 + 原价划线
+  Widget _freshPriceText(Map g) {
+    final orig = _price(g);
+    final vipP = _memberPriceOf(g);
+    final hasVip = vip != null && _vipDiscOn && vipP != orig;
+    if (!hasVip) {
+      return Text('¥${Fmt.money(orig)}', maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 17, color: FreshColors.accent, fontWeight: FontWeight.w800));
+    }
+    return Row(children: [
+      Flexible(
+        child: Text('¥${Fmt.money(vipP)}', maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 17, color: FreshColors.accent, fontWeight: FontWeight.w800)),
+      ),
+      const SizedBox(width: 4),
+      Flexible(
+        child: Text('¥${Fmt.money(orig)}', maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, color: PosTheme.textHint, decoration: TextDecoration.lineThrough, decorationColor: PosTheme.textHint)),
+      ),
+    ]);
+  }
+
+  /// 会员价角标（v3.3.289）：金色渐变胶囊「会员 ¥xx」；无折扣不显示
+  Widget? _vipCornerBadge(Map g) {
+    if (!_showVipBadge) return null;
+    final vipP = _memberPriceOf(g);
+    if (vipP == _price(g)) return null;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xFFFFB13D), Color(0xFFFF6A00)]),
+        borderRadius: BorderRadius.circular(9),
+        boxShadow: [BoxShadow(color: const Color(0xFFFF6A00).withValues(alpha: 0.32), blurRadius: 4, offset: const Offset(0, 1))],
+      ),
+      child: Text('会员 ¥${Fmt.money(vipP)}',
+          style: const TextStyle(fontSize: 10.5, color: Colors.white, fontWeight: FontWeight.w800, height: 1.15)),
     );
   }
 
@@ -989,7 +1081,7 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
                   ),
                   const SizedBox(width: 6),
                   InkWell(
-                    onTap: () => setState(() => vip = null),
+                    onTap: () => setState(() => _setVip(null)),
                     borderRadius: BorderRadius.circular(16),
                     child: const SizedBox(width: 32, height: 32, child: Icon(Icons.close, size: 20, color: PosTheme.textHint)),
                   ),
