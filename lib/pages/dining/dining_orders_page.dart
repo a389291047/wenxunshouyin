@@ -4,6 +4,7 @@ import '../../core/cloud_printer.dart';
 import '../../core/print_prefs.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../../ui/fapiao_dialog.dart';
 import '../../ui/order_card.dart';
 import '../../ui/widgets.dart';
 import '../../ui/xyf_orphan_check.dart';
@@ -539,6 +540,12 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
                 SizedBox(width: 130, child: BigButton('申请退款', onTap: () => _tableRefund(o),
                     color: PosTheme.red, height: 44)),
               ],
+              // 开发票（v3.3.291）：已结算、未退款、非会员支付的堂食单
+              if (_fapiaoEligible(o)) ...[
+                const SizedBox(width: 12),
+                SizedBox(width: 110, child: BigButton('开发票', onTap: () => _openFapiao(o),
+                    color: const Color(0xFFEDF4FF), textColor: PosTheme.blue, height: 44)),
+              ],
             ]),
           ),
       ]),
@@ -625,6 +632,22 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
       if (mounted) Navigator.pop(context);
       if (mounted) toast(context, '打印失败：$e', error: true);
     }
+  }
+
+  /// 可开发票（v3.3.291）：已结算、未退款、非会员支付（会员余额消费属内部结算）
+  bool _fapiaoEligible(Map o) {
+    if ('${o['order_status']}' != '1') return false;
+    if ((double.tryParse('${o['refund_total']}') ?? 0) > 0) return false;
+    for (final k in ['pay1_type', 'pay2_type', 'pay3_type']) {
+      final m = '${o[k] ?? ''}';
+      if (m.isNotEmpty && m != 'null' && m.contains('会员')) return false;
+    }
+    return true;
+  }
+
+  /// 开发票弹窗（票通数电发票）
+  Future<void> _openFapiao(Map o) async {
+    await showDialog(context: context, builder: (_) => FapiaoDialog(order: o));
   }
 
   /// 堂食订单退款弹窗：金额（默认整单）+ 原因 + 权限密码

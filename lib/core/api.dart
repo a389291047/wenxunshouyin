@@ -899,6 +899,71 @@ class Api {
     return ((r['data'] ?? {})['rows'] ?? []) as List;
   }
 
+  // ==================== 票通数电发票（v3.3.291） ====================
+
+  /// 开票设置读取 → {config: {...}, service_ready: bool}
+  static Future<Map<String, dynamic>> fapiaoConfig(int wenxunId) async {
+    final r = await post('/shouyin/fapiao/config', {'wenxun_id': wenxunId, 'act': 'get'});
+    if ('${r['code']}' != '200') throw ApiError('${r['msg'] ?? '读取开票设置失败'}');
+    return r;
+  }
+
+  /// 开票设置保存（销方税号/企业名/项目名/税率/税收分类编码）
+  static Future<void> fapiaoSaveConfig({
+    required int wenxunId,
+    required String taxpayerNum,
+    required String enterpriseName,
+    required String itemName,
+    required String taxRate,
+    required String taxCode,
+  }) async {
+    final r = await post('/shouyin/fapiao/config', {
+      'wenxun_id': wenxunId,
+      'act': 'save',
+      'taxpayer_num': taxpayerNum,
+      'enterprise_name': enterpriseName,
+      'item_name': itemName,
+      'tax_rate': taxRate,
+      'tax_code': taxCode,
+    });
+    if ('${r['code']}' != '200') throw ApiError('${r['msg'] ?? '保存开票设置失败'}');
+  }
+
+  /// 订单开票（数电普票，单行明细）→ {status: 0 开票中, qr_code}
+  static Future<Map<String, dynamic>> fapiaoIssue({
+    required int wenxunId,
+    required String orderNo,
+    required int titleType, // 1 个人 2 单位
+    required String titleName,
+    String taxNo = '',
+    String email = '',
+  }) async {
+    final r = await post('/shouyin/fapiao/issue', {
+      'wenxun_id': wenxunId,
+      'order_no': orderNo,
+      'title_type': titleType,
+      'title_name': titleName,
+      'tax_no': taxNo,
+      'email': email,
+    });
+    if ('${r['code']}' != '200') throw ApiError('${r['msg'] ?? '开票失败'}');
+    return r;
+  }
+
+  /// 开票结果查询（后端内部调票通 2.11 刷新）→ {status, msg, log}
+  static Future<Map<String, dynamic>> fapiaoStatus(int wenxunId, String orderNo) async {
+    final r = await post('/shouyin/fapiao/status', {'wenxun_id': wenxunId, 'order_no': orderNo});
+    if ('${r['code']}' != '200') throw ApiError('${r['msg'] ?? '查询开票结果失败'}');
+    return r;
+  }
+
+  /// 全额冲红（2.10 快捷冲红）
+  static Future<Map<String, dynamic>> fapiaoRed(int wenxunId, String orderNo) async {
+    final r = await post('/shouyin/fapiao/red', {'wenxun_id': wenxunId, 'order_no': orderNo});
+    if ('${r['code']}' != '200') throw ApiError('${r['msg'] ?? '冲红失败'}');
+    return r;
+  }
+
   // ==================== 订单配送（美团/京东秒送/淘宝闪购） ====================
 
   /// 平台配置列表

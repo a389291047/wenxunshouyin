@@ -9,6 +9,7 @@ import '../core/print_prefs.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
 import '../core/usb_printer.dart';
+import 'fapiao_dialog.dart';
 import 'widgets.dart';
 
 /// 订单卡片（订单管理页共用）：左侧订单信息卡，右侧购物清单卡（默认5项，超出折叠）
@@ -33,6 +34,23 @@ class _OrderDetailPanelState extends State<OrderDetailPanel> {
   Map get o => widget.order;
   int get orderId => int.tryParse('${o['id']}') ?? 0;
   bool get payOk => '${o['payment_status']}' == '1';
+
+  /// 可开发票（v3.3.291）：已支付、未退款、非会员支付（会员余额消费属内部结算）
+  bool get _fapiaoEligible {
+    if (!payOk) return false;
+    if ((int.tryParse('${o['refund_status']}') ?? 0) != 0) return false;
+    if ((double.tryParse('${o['refund_amount']}') ?? 0) > 0) return false;
+    for (final k in ['payment_method', 'payment_method_2', 'payment_method_3']) {
+      final m = '${o[k] ?? ''}';
+      if (m.isNotEmpty && m.contains('会员')) return false;
+    }
+    return true;
+  }
+
+  /// 开发票弹窗（票通数电发票）
+  Future<void> _openFapiao() async {
+    await showDialog(context: context, builder: (_) => FapiaoDialog(order: o));
+  }
   int get refundSt => int.tryParse('${o['refund_status']}') ?? 0;
   double get total => double.tryParse('${o['total']}') ?? 0;
   double get refunded => double.tryParse('${o['refund_amount']}') ?? 0;
@@ -541,6 +559,13 @@ class _OrderDetailPanelState extends State<OrderDetailPanel> {
         const SizedBox(height: 12),
         // ---- 操作按钮（补打：弹窗选择云打印 / USB 直连） ----
         BigButton('补打小票', onTap: busy ? null : _pickPrint, height: 48),
+        // 开发票（v3.3.291）：非会员支付的已支付未退款订单
+        if (_fapiaoEligible) ...[
+          const SizedBox(height: 9),
+          BigButton('开发票',
+              onTap: busy ? null : _openFapiao,
+              color: const Color(0xFFEDF4FF), textColor: PosTheme.blue, height: 46),
+        ],
         // 退款按钮：可退才显示；超时限（扫码仅当天/现金·余额7天）隐藏按钮，改为下方灰色提示（与充值订单一致）
         if (canRefund) ...[
           const SizedBox(height: 9),
