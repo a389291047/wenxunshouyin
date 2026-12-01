@@ -41,6 +41,9 @@ class _ShiftPageState extends State<ShiftPage> {
   int repriceCount = 0; // 当天整单改价笔数（v3.3.246）
   double repriceTotal = 0; // 当天整单改价差额累计
   int mollenCount = 0;
+  // 今日用券统计（v3.3.292g）：当日已用张数 + 优惠金额（桌面收银上报 amount + 小程序核销回退券面额）
+  int couponCount = 0;
+  double couponTotal = 0;
   // 备付金（v3.3.239）：放在钱箱的起始现金，本机可改，交班小票打印
   double pettyCash = 0;
 
@@ -172,6 +175,14 @@ class _ShiftPageState extends State<ShiftPage> {
         czCa = double.tryParse('${cz['cash']}') ?? 0;
         czSc = double.tryParse('${cz['scan']}') ?? 0;
       } catch (_) {}
+      // 今日用券统计（v3.3.292g）：/shouyin/coupon/useLog，旧版后端无此端点时静默按 0
+      var cpC = 0;
+      var cpT = 0.0;
+      try {
+        final cp = await Api.couponToday(Session.wenxunId);
+        cpC = cp['count'] as int;
+        cpT = cp['amount'] as double;
+      } catch (_) {}
       if (!mounted) return;
       // 打印通道开关（商户自选：打印 / 不打印）
       final cOn = await CloudPrinter.enabled();
@@ -194,6 +205,8 @@ class _ShiftPageState extends State<ShiftPage> {
         czScan = czSc;
         mollenTotal = molT;
         mollenCount = molC;
+        couponCount = cpC;
+        couponTotal = cpT;
         wholeRateTotal = wRateT;
         wholeRateCount = wRateC;
         repriceTotal = wRepT;
@@ -230,6 +243,8 @@ class _ShiftPageState extends State<ShiftPage> {
         wholeRateCount: wholeRateCount,
         repriceTotal: repriceTotal,
         repriceCount: repriceCount,
+        couponTotal: couponTotal,
+        couponCount: couponCount,
         pettyCash: pettyCash,
         drawerCash: drawerCash,
       );
@@ -459,6 +474,17 @@ class _ShiftPageState extends State<ShiftPage> {
                                 Expanded(child: StatTile(label: '现金充值', value: '¥${Fmt.money(czCash)}', icon: Icons.payments_outlined, color: PosTheme.amber)),
                                 const SizedBox(width: 10),
                                 Expanded(child: StatTile(label: '扫码充值', value: '¥${Fmt.money(czScan)}', icon: Icons.qr_code_scanner, color: PosTheme.green)),
+                              ]),
+                            ],
+                            // 今日用券统计（v3.3.292g）：当天有核销才显示
+                            if (couponCount > 0) ...[
+                              const SizedBox(height: 10),
+                              Row(children: [
+                                Expanded(child: StatTile(
+                                    label: '优惠券（$couponCount 张）',
+                                    value: '-¥${Fmt.money(couponTotal)}',
+                                    icon: Icons.confirmation_number_outlined,
+                                    color: const Color(0xFFF97316))),
                               ]),
                             ],
                             const Divider(height: 24, color: PosTheme.line),

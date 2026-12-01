@@ -709,11 +709,13 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
   /// 桌面用券上报（v3.3.292f）：出单成功后调用，后端 received+1 并写 coupon_log 使用记录，
   /// 小程序优惠券管理页「已发放」随之更新。fire-and-forget：失败静默不阻塞收银。
   /// 只在券实际产生抵扣（couponApplied>0）时上报；必须赶在 _clearCart() 重置券之前调用。
+  /// v3.3.292g：上报实际抵扣金额 amount，交班页/交班小票当日用券统计直接取该值。
   void _reportCouponUse(String orderNo) {
     if (coupon == null || couponApplied <= 0) return;
     final cid = int.tryParse('${coupon!['id']}') ?? 0;
     if (cid <= 0) return;
-    Api.couponUse(Session.wenxunId, cid, orderNo: orderNo)
+    final amt = couponApplied;
+    Api.couponUse(Session.wenxunId, cid, orderNo: orderNo, amount: amt)
         .catchError((_) => <String, dynamic>{});
   }
 

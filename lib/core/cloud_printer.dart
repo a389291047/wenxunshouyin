@@ -570,6 +570,9 @@ class CloudPrinter {
     int wholeRateCount = 0,
     double repriceTotal = 0,
     int repriceCount = 0,
+    // 今日优惠券使用（v3.3.292g）：当天没有核销就不打印
+    double couponTotal = 0,
+    int couponCount = 0,
     double pettyCash = 0,
     double drawerCash = 0,
   }) {
@@ -594,6 +597,10 @@ class CloudPrinter {
     }
     if (repriceCount > 0) {
       sb.writeln('整单改价: -¥${Fmt.money(repriceTotal)} ($repriceCount 笔)');
+    }
+    // 今日优惠券（v3.3.292g）：张数 + 优惠金额
+    if (couponCount > 0) {
+      sb.writeln('优惠券: -¥${Fmt.money(couponTotal)} ($couponCount 张)');
     }
     if (refundCount > 0) {
       sb.writeln('退款笔数: $refundCount');

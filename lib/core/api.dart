@@ -974,9 +974,19 @@ class Api {
   }
 
   /// 桌面用券上报（v3.3.292f）：出单成功后调用，后端 received+1 并写 coupon_log
-  /// 使用记录；失败静默（不阻塞收银，下次列表刷新数字可能滞后一次）
-  static Future<void> couponUse(int wenxunId, int couponId, {String orderNo = ''}) async {
-    await post('/shouyin/coupon/use', {'wenxun_id': wenxunId, 'id': couponId, 'order_no': orderNo});
+  /// 使用记录；v3.3.292g 增加 amount（实际抵扣金额，交班统计用）；
+  /// 失败静默（不阻塞收银，下次列表刷新数字可能滞后一次）
+  static Future<void> couponUse(int wenxunId, int couponId, {String orderNo = '', double amount = 0}) async {
+    await post('/shouyin/coupon/use', {'wenxun_id': wenxunId, 'id': couponId, 'order_no': orderNo, 'amount': amount});
+  }
+
+  /// 今日用券统计（v3.3.292g）：交班页/交班小票显示当日优惠券使用张数与优惠金额；
+  /// 后端 /shouyin/coupon/useLog（1202v1 补丁 v2 端点，旧版后端报 404/500 时按 0 处理）
+  static Future<Map<String, dynamic>> couponToday(int wenxunId) async {
+    final r = await post('/shouyin/coupon/useLog', {'wenxun_id': wenxunId});
+    if ('${r['code']}' != '200') throw ApiError('${r['msg'] ?? '统计失败'}');
+    final d = Map<String, dynamic>.from(r['data'] as Map? ?? {});
+    return {'count': int.tryParse('${d['count'] ?? 0}') ?? 0, 'amount': double.tryParse('${d['amount'] ?? 0}') ?? 0};
   }
 
   // ==================== 订单配送（美团/京东秒送/淘宝闪购） ====================
