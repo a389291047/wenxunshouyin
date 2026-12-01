@@ -11,8 +11,9 @@ import '../../core/usb_printer.dart';
 import '../../ui/cart_line_dialog.dart';
 import '../../ui/widgets.dart';
 
-/// 交班页（零售/餐饮共用，v3.3.293d 对账仪表盘版式）：
-/// 左栏 = 深色总营业额头图 + 店内收款三列 + 会员充值 + 优惠与调整 + 分时营业额
+/// 交班页（零售/餐饮共用，v3.3.293e 对账仪表盘版式）：
+/// 左栏 = 总营业额头图（随主题配色，扫码/现金/会员收款+现金/扫码充值五块） + 店内收款三列
+///   + 会员充值 + 优惠与调整（退款只显示笔数+总额） + 分时营业额
 /// 右栏 = 现金对账（备付金/应有现金/实点现金差异联动） + 交班信息 + 交班单打印
 class ShiftPage extends StatefulWidget {
   const ShiftPage({super.key});
@@ -22,7 +23,6 @@ class ShiftPage extends StatefulWidget {
 
 class _ShiftPageState extends State<ShiftPage> {
   Map stats = {};
-  List refundOrders = []; // 当天已退款订单明细
   double refundAmount = 0;
   int refundCount = 0;
   double refundCashAmt = 0; // 当天现金退款（现金对账口径）
@@ -163,8 +163,6 @@ class _ShiftPageState extends State<ShiftPage> {
             cashR += amt;
           }
         }
-        ro.sort((a, b) => ('${b['refund_time'] ?? b['update_time'] ?? ''}')
-            .compareTo('${a['refund_time'] ?? a['update_time'] ?? ''}'));
       } catch (_) {}
       // 挂账统计（餐饮版，v3.3.157）
       var gzU = 0.0, gzUC = 0, gzS = 0.0, gzSC = 0;
@@ -216,7 +214,6 @@ class _ShiftPageState extends State<ShiftPage> {
       if (!mounted) return;
       setState(() {
         stats = s;
-        refundOrders = ro;
         refundAmount = ra;
         refundCount = rc;
         refundCashAmt = cashR;
@@ -422,75 +419,59 @@ class _ShiftPageState extends State<ShiftPage> {
     ]);
   }
 
-  // ---------- 深色总营业额头图 ----------
+  // ---------- 总营业额头图（随主题配色，v3.3.293e） ----------
   Widget _hero() {
     final total = double.tryParse('${stats['zongyingye']}') ?? 0;
-    final bishu = (double.tryParse('${stats['bishu']}') ?? 0).toInt();
-    final sum = xianjin + saoma + vip;
-    double pct(double v) => sum <= 0 ? 0 : v / sum * 100;
-    final ke = bishu > 0 ? total / bishu : 0.0;
-    // 占比条
-    final segs = <Widget>[];
-    if (saoma > 0) segs.add(Expanded(flex: (pct(saoma) * 100).round().clamp(1, 10000), child: Container(color: const Color(0xFF2FBF9F))));
-    if (xianjin > 0) segs.add(Expanded(flex: (pct(xianjin) * 100).round().clamp(1, 10000), child: Container(color: const Color(0xFFE9C46A))));
-    if (vip > 0) segs.add(Expanded(flex: (pct(vip) * 100).round().clamp(1, 10000), child: Container(color: const Color(0xFF93A2C8))));
-    if (segs.isEmpty) segs.add(Expanded(child: Container(color: Colors.white24)));
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: const Color(0xFF101826),
+        gradient: LinearGradient(colors: [
+          PosTheme.accent.withOpacity(0.10),
+          PosTheme.accent.withOpacity(0.03),
+        ]),
         borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: PosTheme.accent.withOpacity(0.16)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          const Text('本班次总营业额', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Colors.white54)),
-          const Spacer(),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(border: Border.all(color: Colors.white24), borderRadius: BorderRadius.circular(20)),
-            child: Text('收款 $bishu 笔', style: const TextStyle(fontSize: 11.5, color: Colors.white60)),
-          ),
-        ]),
-        const SizedBox(height: 14),
+        const Text('本班次总营业额', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: PosTheme.textSub)),
+        const SizedBox(height: 10),
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
-            child: Text('¥', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: Colors.white54)),
+            child: Text('¥', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: PosTheme.accent.withOpacity(0.65))),
           ),
           const SizedBox(width: 3),
           Text(Fmt.money(total),
-              style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: -1)),
+              style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: PosTheme.accent, letterSpacing: -1)),
         ]),
         const SizedBox(height: 16),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: SizedBox(height: 7, child: Row(children: segs)),
-        ),
-        const SizedBox(height: 9),
-        Text('扫码 ${pct(saoma).toStringAsFixed(1)}% · 现金 ${pct(xianjin).toStringAsFixed(1)}% · 会员 ${pct(vip).toStringAsFixed(1)}%',
-            style: const TextStyle(fontSize: 11.5, color: Colors.white54)),
-        const SizedBox(height: 18),
         Row(children: [
-          Expanded(child: _heroTile('收款笔数', '$bishu 单')),
-          const SizedBox(width: 10),
-          Expanded(child: _heroTile('客单价', '¥${Fmt.money(ke)}')),
-          const SizedBox(width: 10),
-          Expanded(child: _heroTile('会员充值', '¥${Fmt.money(czCash + czScan)}')),
-          const SizedBox(width: 10),
-          Expanded(child: _heroTile('退款', '−¥${Fmt.money(refundAmount)}', color: const Color(0xFFF3A0A9))),
+          Expanded(child: _heroTile('扫码收款', '¥${Fmt.money(saoma)}', color: PosTheme.green)),
+          const SizedBox(width: 8),
+          Expanded(child: _heroTile('现金收款', '¥${Fmt.money(xianjin)}', color: PosTheme.amber)),
+          const SizedBox(width: 8),
+          Expanded(child: _heroTile('会员消费', '¥${Fmt.money(vip)}', color: PosTheme.blue)),
+          const SizedBox(width: 8),
+          Expanded(child: _heroTile('现金充值', '¥${Fmt.money(czCash)}', color: PosTheme.amber)),
+          const SizedBox(width: 8),
+          Expanded(child: _heroTile('扫码充值', '¥${Fmt.money(czScan)}', color: PosTheme.green)),
         ]),
       ]),
     );
   }
 
-  Widget _heroTile(String label, String value, {Color color = Colors.white}) {
+  Widget _heroTile(String label, String value, {Color color = PosTheme.textMain}) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
-      decoration: BoxDecoration(color: const Color(0xFF141D2C), borderRadius: BorderRadius.circular(12)),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 11),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: PosTheme.line),
+      ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: const TextStyle(fontSize: 11.5, color: Colors.white54)),
+        Text(label, style: const TextStyle(fontSize: 11.5, color: PosTheme.textSub), maxLines: 1, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 6),
-        Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: color), maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text(value, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: color), maxLines: 1, overflow: TextOverflow.ellipsis),
       ]),
     );
   }
@@ -631,24 +612,8 @@ class _ShiftPageState extends State<ShiftPage> {
           Expanded(child: _adjCol(Icons.confirmation_number_outlined, const Color(0xFFF97316), '优惠券', couponTotal, '$couponCount 张')),
           Expanded(child: _adjCol(Icons.savings_outlined, PosTheme.green, '抹零', mollenTotal, '$mollenCount 笔')),
           Expanded(child: _adjCol(Icons.percent, const Color(0xFFE5484D), '整单优惠', wholeRateTotal + repriceTotal, '${wholeRateCount + repriceCount} 笔')),
-          Expanded(child: _adjCol(Icons.assignment_return_outlined, PosTheme.red, '退款', refundAmount, '$refundCount 笔 · 现金 ¥${Fmt.money(refundCashAmt)}')),
+          Expanded(child: _adjCol(Icons.assignment_return_outlined, PosTheme.red, '退款', refundAmount, '$refundCount 笔')),
         ]),
-        // 退款明细（最近 4 条）
-        if (refundOrders.isNotEmpty) ...[
-          const Divider(height: 22, color: PosTheme.line),
-          Row(children: [
-            const Text('退款明细', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: PosTheme.textSub)),
-            const SizedBox(width: 8),
-            Text('共 $refundCount 笔', style: const TextStyle(fontSize: 11, color: PosTheme.textHint)),
-          ]),
-          const SizedBox(height: 8),
-          ...refundOrders.take(4).map((o) => _refundRow(Map<dynamic, dynamic>.from(o as Map))),
-          if (refundOrders.length > 4)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text('还有 ${refundOrders.length - 4} 笔未显示', style: const TextStyle(fontSize: 11, color: PosTheme.textHint)),
-            ),
-        ],
       ]),
     );
   }
@@ -695,7 +660,7 @@ class _ShiftPageState extends State<ShiftPage> {
           )
         else
           SizedBox(
-            height: 150,
+            height: 172,
             child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
               for (final e in entries)
                 Expanded(child: Padding(
@@ -890,38 +855,5 @@ class _ShiftPageState extends State<ShiftPage> {
           ),
       ]),
     );
-  }
-
-  Widget _refundRow(Map o) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: PosTheme.bg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: PosTheme.line),
-      ),
-      child: Row(children: [
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${o['order_number'] ?? ''}',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-              maxLines: 1, overflow: TextOverflow.ellipsis),
-          const SizedBox(height: 2),
-          Text(
-            '${_refundTime(o)}${('${o['refund_reason'] ?? ''}').isNotEmpty ? ' · ${o['refund_reason']}' : ''}',
-            style: const TextStyle(fontSize: 11.5, color: PosTheme.textSub),
-            maxLines: 1, overflow: TextOverflow.ellipsis,
-          ),
-        ])),
-        const SizedBox(width: 8),
-        Text('-¥${Fmt.money(o['refund_amount'] ?? o['total'])}',
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: PosTheme.red)),
-      ]),
-    );
-  }
-
-  String _refundTime(Map o) {
-    final t = '${o['refund_time'] ?? o['update_time'] ?? ''}';
-    return t.length >= 16 ? t.substring(11, 16) : t;
   }
 }
