@@ -754,6 +754,17 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     ));
   }
 
+  /// 桌面用券上报（v3.3.292f）：出单成功后调用，后端 received+1 并写 coupon_log 使用记录，
+  /// 小程序优惠券管理页「已发放」随之更新。fire-and-forget：失败静默不阻塞收银。
+  /// 只在券实际产生抵扣（couponApplied>0）时上报；必须赶在 _clearCart() 重置券之前调用。
+  void _reportCouponUse(String orderNo) {
+    if (coupon == null || couponApplied <= 0) return;
+    final cid = int.tryParse('${coupon!['id']}') ?? 0;
+    if (cid <= 0) return;
+    Api.couponUse(Session.wenxunId, cid, orderNo: orderNo)
+        .catchError((_) => <String, dynamic>{});
+  }
+
   /// 清空购物车：设置里开启「清空购物车前弹窗确认」（默认开）时先弹确认框（v3.3.292c，权限码控制已取消）
   Future<void> _clearCart() async {
     if (cart.isEmpty) return;
@@ -1180,6 +1191,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
         // 会员支付后剩余金额（v3.3.249）：优先后端返回的 balance，未返回时按本机余额扣减兜底
         final balAfter = double.tryParse('${r['balance'] ?? ''}') ??
             double.parse((_vipBalance() - t).toStringAsFixed(2));
+        _reportCouponUse(orderNo); // 桌面用券上报（v3.3.292f，fire-and-forget）
         if (await PrintPrefs.on('retail')) {
           final vipQr = await PrintPrefs.on('vipqr'); // 会员服务二维码开关（v3.3.292e）
           CloudPrinter.printRetail(
@@ -1230,6 +1242,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
       if (!mounted) return;
       Navigator.pop(context);
       final orderNo = '${r['orderNumber'] ?? r['order_number'] ?? ''}';
+      _reportCouponUse(orderNo); // 桌面用券上报（v3.3.292f，fire-and-forget）
 
       // 现金结算自动弹钱箱（v3.3.202，异步不阻塞收银；0 元单不弹，v3.3.247）
       if (t > 0) CashDrawer.autoOpen(picked);

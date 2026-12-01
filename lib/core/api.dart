@@ -973,6 +973,12 @@ class Api {
     return (r['list'] ?? []) as List;
   }
 
+  /// 桌面用券上报（v3.3.292f）：出单成功后调用，后端 received+1 并写 coupon_log
+  /// 使用记录；失败静默（不阻塞收银，下次列表刷新数字可能滞后一次）
+  static Future<void> couponUse(int wenxunId, int couponId, {String orderNo = ''}) async {
+    await post('/shouyin/coupon/use', {'wenxun_id': wenxunId, 'id': couponId, 'order_no': orderNo});
+  }
+
   // ==================== 订单配送（美团/京东秒送/淘宝闪购） ====================
 
   /// 平台配置列表
