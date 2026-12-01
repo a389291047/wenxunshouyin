@@ -506,6 +506,23 @@ class _MemberPageState extends State<MemberPage> {
     return nm.isEmpty ? xm : '$xm　$nm';
   }
 
+  /// 等级折扣文案（v3.3.292）：「银卡 · 8.8折」；无等级/10折 →「未设置等级 · 不打折」
+  String _levelText(Map v) {
+    final lvId = '${v['lv_id'] ?? ''}'.trim();
+    Map? lv;
+    for (final e in _levels) {
+      if ('${e['id']}' == lvId) {
+        lv = e as Map;
+        break;
+      }
+    }
+    final title = lv == null ? '' : '${lv['title'] ?? ''}'.trim();
+    final d = lv == null ? 10.0 : (double.tryParse('${lv['discount']}') ?? 10);
+    final disc = (d > 0 && d < 10) ? ' · ${Fmt.money(d)}折' : ' · 不打折';
+    if (title.isEmpty) return '未设置等级$disc';
+    return '$title$disc';
+  }
+
   /// 表头（v3.3.276b）：样式与订单页表头一致（灰底圆角卡 + 细字）
   /// 列对齐行布局：头像占位 + 姓名/昵称居左 + 手机号居中 + 可用余额居中
   Widget _listHeader() {
@@ -565,6 +582,7 @@ class _MemberPageState extends State<MemberPage> {
           Expanded(child: _kv('累计充值', '¥${Fmt.money(v['accumulation_recharge'])}', const Color(0xFF7C3AED))),
         ]),
         // v3.3.261：注册时间（接口 /shouyin/vip/mac 返回整表 select，自带 create_time）
+        // v3.3.292：会员等级折扣（等级名+折扣，来自 getLevelAndCount 缓存 _levels）
         Builder(builder: (_) {
           final ct = '${v['create_time'] ?? ''}'.trim();
           // 'YYYY-MM-DD HH:II:SS' 截到分钟；兼容时间戳秒
@@ -580,6 +598,8 @@ class _MemberPageState extends State<MemberPage> {
           return Padding(
             padding: const EdgeInsets.only(top: 12),
             child: Row(children: [
+              Expanded(child: _kv('会员等级', _levelText(v), const Color(0xFFD97706))),
+              const SizedBox(width: 12),
               Expanded(child: _kv('注册时间', reg.isEmpty ? '—' : reg, const Color(0xFF0891B2))),
             ]),
           );
