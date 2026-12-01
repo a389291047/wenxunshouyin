@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/api.dart';
 import '../core/bt_printer.dart';
@@ -742,11 +743,19 @@ class _RefundDialog extends StatefulWidget {
 }
 
 class _RefundDialogState extends State<_RefundDialog> {
-  late final List<int> refundQty; // 部分退款时每行退几件（上限=剩余件数）
-  bool partial = false; // false=整单退款（默认退剩余可退全部）
+  late final List<int> refundQty; // 按商品退款时每行退几件（上限=剩余件数）
+  int mode = 0; // 0=整单退款（默认退剩余可退全部）1=按商品 2=按金额（v3.3.292f：用券单商品合计会超出可退，按金额直接输）
+  String amountInput = ''; // 按金额退款输入
+  final amountCtrl = TextEditingController();
   String reason = ''; // 退款原因（触摸屏选项）
   String pwd = ''; // 权限密码（9宫格数字键盘输入）
   static const List<String> _reasons = ['反结账', '顾客退款', '其他'];
+
+  @override
+  void dispose() {
+    amountCtrl.dispose();
+    super.dispose();
+  }
 
   String _name(Map g) => '${g['title'] ?? g['name'] ?? g['goods_name'] ?? ''}';
   double _price(Map g) => double.tryParse('${g['price'] ?? g['unit_price'] ?? 0}') ?? 0;
@@ -768,14 +777,21 @@ class _RefundDialogState extends State<_RefundDialog> {
     return double.tryParse(s.toStringAsFixed(2)) ?? 0;
   }
 
-  double get amount => partial ? pickAmount : widget.refundable;
-  bool get amountValid => partial ? (pickAmount > 0 && pickAmount <= widget.refundable + 0.001) : true;
+  double get inputAmount => double.tryParse(amountInput) ?? 0;
 
-  /// 本次退款商品明细：整单=全部剩余件数；部分=勾选行
+  double get amount => mode == 1 ? pickAmount : (mode == 2 ? inputAmount : widget.refundable);
+  bool get amountValid {
+    if (mode == 0) return true;
+    if (mode == 2) return inputAmount > 0 && inputAmount <= widget.refundable + 0.001;
+    return pickAmount > 0 && pickAmount <= widget.refundable + 0.001;
+  }
+
+  /// 本次退款商品明细：整单=全部剩余件数；按商品=勾选行；按金额=不带明细（仅退金额）
   List<Map<String, dynamic>> get goodsPayload {
     final l = <Map<String, dynamic>>[];
+    if (mode == 2) return l;
     for (var i = 0; i < widget.goods.length; i++) {
-      final q = partial ? refundQty[i] : _remaining(i);
+      final q = mode == 0 ? _remaining(i) : refundQty[i];
       if (q > 0) l.add({'index': i, 'qty': q});
     }
     return l;
@@ -793,7 +809,7 @@ class _RefundDialogState extends State<_RefundDialog> {
       return;
     }
     if (!amountValid || amount <= 0) {
-      toast(context, partial ? '请选择要退的商品数量' : '退款金额无效', error: true);
+      toast(context, mode == 2 ? '请输入退款金额（最多 ¥${Fmt.money(widget.refundable)}）' : (mode == 1 ? '请选择要退的商品数量' : '退款金额无效'), error: true);
       return;
     }
     if (pwd.length != 6) {
@@ -844,19 +860,21 @@ class _RefundDialogState extends State<_RefundDialog> {
             ),
           ]),
           const SizedBox(height: 16),
-          // 模式切换
+          // 模式切换（v3.3.292f 新增「按金额」：用券单按商品合计会超出可退金额）
           Row(children: [
-            _modeChip('整单退款 ¥${Fmt.money(widget.refundable)}', !partial, () => setState(() => partial = false)),
-            const SizedBox(width: 10),
-            _modeChip('部分退款（按商品）', partial, widget.goods.isEmpty ? null : () => setState(() => partial = true)),
+            Expanded(child: _modeChip('整单退款 ¥${Fmt.money(widget.refundable)}', mode == 0, () => setState(() => mode = 0))),
+            const SizedBox(width: 8),
+            Expanded(child: _modeChip('按商品', mode == 1, widget.goods.isEmpty ? null : () => setState(() => mode = 1))),
+            const SizedBox(width: 8),
+            Expanded(child: _modeChip('按金额', mode == 2, () => setState(() => mode = 2))),
           ]),
           const SizedBox(height: 14),
           // 主体
           Flexible(
             child: SingleChildScrollView(
-              child: partial ? _partialList() : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              child: mode == 1 ? _partialList() : (mode == 2 ? _amountInput() : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 _infoRow('退款金额', '¥${Fmt.money(widget.refundable)}', big: true),
-              ]),
+              ])),
             ),
           ),
           const SizedBox(height: 14),
@@ -1011,18 +1029,47 @@ class _RefundDialogState extends State<_RefundDialog> {
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        height: 44,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
           color: on ? const Color(0xFFFDEEEE) : const Color(0xFFF7F8FA),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: on ? PosTheme.red.withOpacity(0.5) : PosTheme.line, width: on ? 1.5 : 1),
         ),
-        child: Text(text, style: TextStyle(
-          fontSize: 14.5, fontWeight: on ? FontWeight.w700 : FontWeight.w400,
+        child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(
+          fontSize: 14, fontWeight: on ? FontWeight.w700 : FontWeight.w400,
           color: on ? PosTheme.red : PosTheme.textSub,
         )),
       ),
     );
+  }
+
+  /// 按金额退款：直接输入退款额（上限=剩余可退；用券单按商品合计常超出可退，此模式最常用）
+  Widget _amountInput() {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      PosField(
+        controller: amountCtrl,
+        autofocus: true,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        icon: Icons.payments_outlined,
+        hint: '输入退款金额（最多 ¥${Fmt.money(widget.refundable)}）',
+        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+        onChanged: (v) => setState(() => amountInput = v.trim()),
+      ),
+      const SizedBox(height: 10),
+      _infoRow('剩余可退', '¥${Fmt.money(widget.refundable)}'),
+      if (amountInput.isNotEmpty && !amountValid) ...[
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(color: const Color(0xFFFFF7F4), borderRadius: BorderRadius.circular(8)),
+          child: Text('退款金额超出剩余可退 ¥${Fmt.money(widget.refundable)}，请调整',
+              style: const TextStyle(fontSize: 12, color: PosTheme.red)),
+        ),
+      ],
+    ]);
   }
 
   Widget _infoRow(String label, String value, {bool big = false}) {
