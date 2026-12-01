@@ -1181,6 +1181,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
         final balAfter = double.tryParse('${r['balance'] ?? ''}') ??
             double.parse((_vipBalance() - t).toStringAsFixed(2));
         if (await PrintPrefs.on('retail')) {
+          final vipQr = await PrintPrefs.on('vipqr'); // 会员服务二维码开关（v3.3.292e）
           CloudPrinter.printRetail(
             CloudPrinter.retailReceipt(
               orderNo: orderNo, payMethod: picked, total: t, coupon: coupon,
@@ -1195,7 +1196,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
               vipName: '${vip!['name'] ?? vip!['xm'] ?? ''}', // 会员昵称/手机号（v3.3.249）
               vipPhone: '${vip!['phone'] ?? ''}',
               vipBalance: balAfter, // 卡内余额（会员支付专用）
-              vipId: int.tryParse('${vip!['id']}') ?? 0, // 会员服务二维码（v3.3.292c）
+              vipId: vipQr ? int.tryParse('${vip!['id']}') ?? 0 : 0, // 会员服务二维码（v3.3.292c，可关）
             ),
             alsoCloud: cart.any((l) => l.byWeight), // 称重订单云打印机同步一份（v3.3.214）
           ).catchError((_) => <String, dynamic>{});
@@ -1239,6 +1240,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
           ? comboLines.map((l) => '${l['method']}¥${Fmt.money((l['amount'] as num?)?.toDouble() ?? 0)}').join('+')
           : picked;
       if (await PrintPrefs.on('retail')) {
+        final vipQr = await PrintPrefs.on('vipqr'); // 会员服务二维码开关（v3.3.292e）
         CloudPrinter.printRetail(
           CloudPrinter.retailReceipt(
             orderNo: orderNo, payMethod: payMethodText, total: t, coupon: coupon,
@@ -1253,7 +1255,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
             // 选中会员时打「会员」行（v3.3.249）；余额只在会员支付分支打
             vipName: vip == null ? '' : '${vip!['name'] ?? vip!['xm'] ?? ''}',
             vipPhone: vip == null ? '' : '${vip!['phone'] ?? ''}',
-            vipId: vip == null ? 0 : int.tryParse('${vip!['id']}') ?? 0, // 会员服务二维码（v3.3.292c）
+            vipId: vip == null || !vipQr ? 0 : int.tryParse('${vip!['id']}') ?? 0, // 会员服务二维码（v3.3.292c，可关）
           ),
           alsoCloud: cart.any((l) => l.byWeight), // 称重订单云打印机同步一份（v3.3.214）
         ).catchError((_) => <String, dynamic>{});

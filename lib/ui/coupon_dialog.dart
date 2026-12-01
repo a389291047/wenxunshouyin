@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../core/api.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
-import 'widgets.dart';
 
 /// 优惠券选择弹窗（v3.3.292）
 ///
@@ -58,7 +57,6 @@ class _CouponPickerDialogState extends State<CouponPickerDialog> {
     final selId = '${widget.selected?['id']}';
     final selected = id == selId;
     final notEnough = min > 0 && widget.baseAmount < min;
-    final accent = selected ? PosTheme.accentLive : (notEnough ? PosTheme.textHint : PosTheme.accentLive);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: InkWell(
