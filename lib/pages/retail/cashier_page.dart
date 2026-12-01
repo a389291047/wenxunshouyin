@@ -19,7 +19,6 @@ import '../../ui/clear_confirm.dart';
 import '../../ui/coupon_dialog.dart';
 import '../../core/search_focus.dart';
 import '../../core/session.dart';
-import '../../core/store_activity.dart';
 import '../../core/vip_price.dart';
 import '../../core/theme.dart';
 import '../../core/theme_prefs.dart';
@@ -167,20 +166,12 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     _loadCartLocal(); // 恢复上次未结算的购物车（v3.3.255）
     VipLv.ensure(Session.wenxunId); // 预取会员等级折扣表（v3.3.289，失败静默）
     _load();
-    // 店铺活动（v3.3.222）：加载 + 监听，设置里改完回来自动生效
-    ActivityStore.list.addListener(_onActivityChanged);
-    ActivityStore.ensure();
     // 赠送计价模式（v3.3.235）：设置里切换后收银页即时生效
     GiftMode.load();
     GiftMode.value.addListener(_onGiftModeChanged);
   }
 
   void _onGiftModeChanged() {
-    if (mounted) setState(() {});
-  }
-
-  /// 活动配置变化（设置页增删改）→ 重算应收与赠品
-  void _onActivityChanged() {
     if (mounted) setState(() {});
   }
 
@@ -214,7 +205,6 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     DisplayPrefs.goodsSort.removeListener(_onDisplayChanged);
     DisplayPrefs.showVipBadge.removeListener(_onDisplayChanged);
     ThemePrefs.skinId.removeListener(_onDisplayChanged);
-    ActivityStore.list.removeListener(_onActivityChanged);
     GiftMode.value.removeListener(_onGiftModeChanged);
     scaleSub?.cancel();
     scanDebounce?.cancel();
@@ -463,8 +453,8 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
   // 件数：按件商品累加数量，称重行按 1 笔计
   int get count => cart.fold(0, (s, l) => s + (l.byWeight ? 1 : l.num.round()));
 
-  /// 整单优惠基数（v3.3.246）：活动优惠后的金额
-  double get wholeBase => total - actDiscount;
+  /// 整单优惠基数（v3.3.246）
+  double get wholeBase => total;
   /// 折扣文本：8.5 → '8.5'，8 → '8'
   String _rateText(double r) {
     var s = r.toStringAsFixed(1);
@@ -500,13 +490,13 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
   }
   /// 无门槛券在用：允许扣完为 0 元（v3.3.247 语义延续到通用券）
   bool get couponZeroOk => coupon != null && couponMin <= 0;
-  /// 应收金额 = 合计 - 活动优惠 - 整单折扣 - 优惠券抵扣（v3.3.246 整单折扣/改价接入）
+  /// 应收金额 = 合计 - 整单折扣 - 优惠券抵扣（v3.3.246 整单折扣/改价接入）
   /// 整单改价时直接按改价收款；最低 0.01 元，不产生 0 元单
   /// 例外：无门槛券（v3.3.292）直接扣除、允许 0 元购，扣完为负按 0 收
   double get payable {
     final v = wholePrice > 0
         ? wholePrice
-        : total - actDiscount - wholeCut - couponApplied;
+        : total - wholeCut - couponApplied;
     if (couponZeroOk) {
       final r = double.parse(v.toStringAsFixed(2));
       return r > 0 ? r : 0;
@@ -514,44 +504,6 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     if (v >= 0.01) return v;
     return total > 0 ? 0.01 : 0;
   }
-
-  // ==================== 店铺活动（v3.3.222） ====================
-  // 满减/折扣/买赠/满赠，配置在 设置 → 营销活动，结算时自动计算。
-  // 每次 build 现算：活动条数少、购物车行数少，开销可忽略。
-
-  /// 商品 id → 商品资料（找指定赠品用）
-  Map<int, Map> get _goodsIndex {
-    final m = <int, Map>{};
-    for (final g in goods) {
-      final id = int.tryParse('${g['id']}') ?? 0;
-      if (id > 0) m[id] = g as Map;
-    }
-    return m;
-  }
-
-  /// 当前购物车的活动计算结果（金额优惠 + 赠品）
-  ActivityResult get activityResult {
-    if (cart.isEmpty) return ActivityResult.empty;
-    final lines = <ActivityCartLine>[];
-    for (final l in cart) {
-      lines.add(ActivityCartLine(
-        goodsId: int.tryParse('${l.goods['id']}') ?? 0,
-        catId: int.tryParse('${l.goods['cat_id']}') ?? 0,
-        qty: l.payNum, // 应付数量参与活动（赠送部分不再触发买赠，避免双重赠送）
-        unitPrice: l.unitPrice,
-        byWeight: l.byWeight,
-        goods: l.goods,
-      ));
-    }
-    return ActivityEngine.compute(
-      lines: lines,
-      acts: ActivityStore.list.value,
-      goodsById: _goodsIndex,
-    );
-  }
-
-  /// 活动优惠金额（满减 / 折扣）
-  double get actDiscount => activityResult.discount;
 
   /// 是否称重商品（商品资料 sell_type=1）
   bool _isWeighted(Map g) => '${g['sell_type'] ?? 0}' == '1';
@@ -1132,7 +1084,6 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
        double wholeRate = 0, double wholeCutAmt = 0, bool wholeReprice = false,
        String xyfOrderNo = '', int xyfChannel = 0,
        List<Map<String, dynamic>> comboLines = const []}) async {
-    final act = activityResult; // 活动快照：清空购物车前取，小票与赠品行共用
     final cartPayload = <Map<String, dynamic>>[
       ...cart.map((l) => {
             'id': l.goods['id'],
@@ -1144,18 +1095,6 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
             'image': _img(l.goods),
             'gift_qty': l.giftQty, // 单行赠送数量（小票打 0 元行，不计价）v3.3.231
           }),
-      // 赠品以 0 元行随单提交（v3.3.222）：订单明细能看出是赠品，退款仍按实付金额
-      for (final g in act.gifts)
-        {
-          'id': g.goods['id'],
-          'name': '${g.title}（赠品）',
-          'price': 0,
-          'quantity': g.qty,
-          'unit': g.byWeight ? g.unit : '',
-          'guige': '${g.goods['guige'] ?? ''}',
-          'image': _img(g.goods),
-          'gift_qty': 0,
-        },
     ];
 
     // 会员余额支付：校验余额 → 后端扣款（联拓富会员走联拓富真实扣款）+ 落单
@@ -1197,13 +1136,9 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
           CloudPrinter.printRetail(
             CloudPrinter.retailReceipt(
               orderNo: orderNo, payMethod: picked, total: t, coupon: coupon,
-              activityDiscount: act.discount, activityLines: act.labels, mollen: mollen,
+              mollen: mollen,
               wholeDiscount: wholeCutAmt, // 整单折扣/改价小票行（v3.3.246）
               wholeLabel: wholeReprice ? '整单改价' : (wholeRate > 0 ? '整单折扣 ${_rateText(wholeRate)}折' : ''),
-              gifts: [
-                for (final g in act.gifts)
-                  {'name': g.title, 'quantity': g.qty, 'unit': g.byWeight ? g.unit : '', 'byWeight': g.byWeight},
-              ],
               cart: cart.map((l) => {'name': l.goods['title'], 'price': l.unitPrice, 'quantity': l.payNum, 'unit': l.byWeight ? l.unit : '', 'gift_qty': l.giftQty, if (l.isVipPriced) 'vip_priced': 1}).toList(),
               vipName: '${vip!['name'] ?? vip!['xm'] ?? ''}', // 会员昵称/手机号（v3.3.249）
               vipPhone: '${vip!['phone'] ?? ''}',
@@ -1257,13 +1192,9 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
         CloudPrinter.printRetail(
           CloudPrinter.retailReceipt(
             orderNo: orderNo, payMethod: payMethodText, total: t, coupon: coupon,
-            activityDiscount: act.discount, activityLines: act.labels, mollen: mollen,
+            mollen: mollen,
             wholeDiscount: wholeCutAmt, // 整单折扣/改价小票行（v3.3.246）
             wholeLabel: wholeReprice ? '整单改价' : (wholeRate > 0 ? '整单折扣 ${_rateText(wholeRate)}折' : ''),
-            gifts: [
-              for (final g in act.gifts)
-                {'name': g.title, 'quantity': g.qty, 'unit': g.byWeight ? g.unit : '', 'byWeight': g.byWeight},
-            ],
             cart: cart.map((l) => {'name': l.goods['title'], 'price': l.unitPrice, 'quantity': l.payNum, 'unit': l.byWeight ? l.unit : '', 'gift_qty': l.giftQty, if (l.isVipPriced) 'vip_priced': 1}).toList(),
             // 选中会员时打「会员」行（v3.3.249）；余额只在会员支付分支打
             vipName: vip == null ? '' : '${vip!['name'] ?? vip!['xm'] ?? ''}',
@@ -1856,13 +1787,12 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
         // 合计（活动条 + 金额，主视觉在底栏中央）
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _activityBar(),
             FittedBox(
               fit: BoxFit.scaleDown,
               child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 Text('共 $count 件   ', style: const TextStyle(fontSize: 14, color: PosTheme.textSub)),
                 Text('合计 ', style: const TextStyle(fontSize: 15, color: PosTheme.textSub)),
-                if (couponApplied > 0 || actDiscount > 0 || wholeCut > 0 || wholeRepriceCut > 0) ...[
+                if (couponApplied > 0 || wholeCut > 0 || wholeRepriceCut > 0) ...[
                   Text('¥${Fmt.money(total)}',
                       style: const TextStyle(fontSize: 16, color: PosTheme.textHint, decoration: TextDecoration.lineThrough)),
                   const SizedBox(width: 8),
@@ -2537,7 +2467,6 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
             padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
             decoration: const BoxDecoration(border: Border(top: BorderSide(color: PosTheme.line))),
             child: Column(children: [
-              _activityBar(), // 命中的活动与赠品（v3.3.222）
               // 生效优惠标签行：仅在有券/整单优惠时显示（点 × 清除）
               if (coupon != null || wholeRate > 0 || wholePrice > 0)
                 Align(
@@ -2652,41 +2581,6 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
             ]),
           ),
         ],
-      ),
-    );
-  }
-
-  // 命中的店铺活动 / 赠品提示条（v3.3.222）：无可享活动时不占位
-  Widget _activityBar() {
-    final a = activityResult;
-    if (a.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final t in a.labels)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE5484D).withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.local_offer, size: 13, color: Color(0xFFE5484D)),
-                  const SizedBox(width: 4),
-                  Text(t,
-                      style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFFE5484D))),
-                ]),
-              ),
-          ],
-        ),
       ),
     );
   }

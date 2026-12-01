@@ -339,12 +339,9 @@ class CloudPrinter {
     required double total, // 应收合计（活动优惠 + 优惠券抵扣后）
     required List<Map<String, dynamic>> cart,
     double coupon = 0, // 优惠券抵扣金额（v3.3.219，>0 时小票打优惠券行）
-    double activityDiscount = 0, // 活动优惠金额（满减/折扣，v3.3.222）
     double mollen = 0, // 现金抹零金额（v3.3.238，>0 时打「抹零优惠」行）
     double wholeDiscount = 0, // 整单优惠总额（折扣优惠额或改价差额，v3.3.246）
     String wholeLabel = '', // 整单优惠标签（「整单折扣 8.5折」/「整单改价」，v3.3.246）
-    List<String> activityLines = const [], // 活动说明（含赠品），首条为金额活动
-    List<Map<String, dynamic>> gifts = const [], // 赠品行（0 元，v3.3.222）
     String vipName = '', // 会员昵称（v3.3.249，选中会员时打「会员」行）
     String vipPhone = '', // 会员手机号
     double? vipBalance, // 会员支付后剩余金额（v3.3.249，仅会员支付传，后端 balance）
@@ -375,30 +372,11 @@ class CloudPrinter {
         sb.writeln('  赠送 $giftTxt   ¥0.00');
       }
     }
-    // 赠品区（v3.3.222）：买一送一 / 买1kg送0.5kg / 满赠，0 元行，明确标「赠品」
-    if (gifts.isNotEmpty) {
-      sb.writeln('--------------------------------');
-      sb.writeln('赠品:');
-      for (final g in gifts) {
-        final name = '${g['name']}';
-        final qty = double.tryParse('${g['quantity']}') ?? 0;
-        final unit = '${g['unit'] ?? ''}'.trim();
-        final qtyTxt = unit.isNotEmpty ? '${_qtyStr(qty)}$unit' : 'x${qty.round()}';
-        sb.writeln('$name（赠品）');
-        sb.writeln('  赠送 $qtyTxt   ¥0.00');
-      }
-    }
     sb.writeln('--------------------------------');
-    final hasCut = coupon > 0 || activityDiscount > 0 || mollen > 0 || wholeDiscount > 0;
+    final hasCut = coupon > 0 || mollen > 0 || wholeDiscount > 0;
     if (hasCut) {
-      // 商品合计 → 活动优惠 → 整单折扣/改价 → 优惠券 → 抹零 → 实收合计
-      sb.writeln('商品合计: ¥${Fmt.money(total + coupon + activityDiscount + wholeDiscount + mollen)}');
-      if (activityDiscount > 0) {
-        final label = activityLines.isNotEmpty
-            ? activityLines.first.split(' -¥').first
-            : '活动优惠';
-        sb.writeln('$label: -¥${Fmt.money(activityDiscount)}');
-      }
+      // 商品合计 → 整单折扣/改价 → 优惠券 → 抹零 → 实收合计
+      sb.writeln('商品合计: ¥${Fmt.money(total + coupon + wholeDiscount + mollen)}');
       if (wholeDiscount > 0 && wholeLabel.isNotEmpty) {
         sb.writeln('$wholeLabel: -¥${Fmt.money(wholeDiscount)}');
       }

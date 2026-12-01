@@ -13,7 +13,6 @@ import '../../core/pay_methods.dart';
 import '../../core/print_prefs.dart';
 import '../../core/search_focus.dart';
 import '../../core/session.dart';
-import '../../core/store_activity.dart';
 import '../../core/theme.dart';
 import '../../core/vip_price.dart';
 import '../../ui/clear_confirm.dart';
@@ -130,9 +129,6 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
     _loadCartLocal(); // 恢复上次未结算的购物车（v3.3.255）
     _load();
     VipLv.ensure(Session.wenxunId); // 预取会员等级折扣表（v3.3.289，失败静默可重试）
-    // 店铺活动（v3.3.222）：生鲜同样支持满减/买赠
-    ActivityStore.list.addListener(_onActivityChanged);
-    ActivityStore.ensure();
     // 赠送计价模式（v3.3.235）：设置里切换后收银页即时生效
     GiftMode.load();
     GiftMode.value.addListener(_onGiftModeChanged);
@@ -143,10 +139,6 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
   }
 
   void _onGiftModeChanged() {
-    if (mounted) setState(() {});
-  }
-
-  void _onActivityChanged() {
     if (mounted) setState(() {});
   }
 
@@ -175,7 +167,6 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
   @override
   void dispose() {
     _cdTimer?.cancel();
-    ActivityStore.list.removeListener(_onActivityChanged);
     GiftMode.value.removeListener(_onGiftModeChanged);
     DisplayPrefs.goodsSort.removeListener(_onGiftModeChanged);
     DisplayPrefs.showVipBadge.removeListener(_onGiftModeChanged);
@@ -241,41 +232,9 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
   double get total => cart.fold<double>(0, (s, l) => s + l.unitPrice * l.payNum);
   int get count => cart.fold(0, (s, l) => s + l.num);
 
-  // ==================== 店铺活动（v3.3.222） ====================
-  Map<int, Map> get _goodsIndex {
-    final m = <int, Map>{};
-    for (final g in goods) {
-      final id = int.tryParse('${g['id']}') ?? 0;
-      if (id > 0) m[id] = g as Map;
-    }
-    return m;
-  }
-
-  ActivityResult get activityResult {
-    if (cart.isEmpty) return ActivityResult.empty;
-    final lines = <ActivityCartLine>[];
-    for (final l in cart) {
-      lines.add(ActivityCartLine(
-        goodsId: int.tryParse('${l.goods['id']}') ?? 0,
-        catId: int.tryParse('${l.goods['cat_id']}') ?? 0,
-        qty: l.payNum, // 应付数量参与活动（赠送部分不再触发买赠）
-        unitPrice: l.unitPrice,
-        byWeight: l.byWeight,
-        goods: l.goods,
-      ));
-    }
-    return ActivityEngine.compute(
-      lines: lines,
-      acts: ActivityStore.list.value,
-      goodsById: _goodsIndex,
-    );
-  }
-
-  double get actDiscount => activityResult.discount;
-
-  /// 应收 = 合计 - 活动优惠，最低 0.01 元
+  /// 应收 = 合计，最低 0.01 元
   double get payable {
-    final v = total - actDiscount;
+    final v = total;
     if (v >= 0.01) return v;
     return total > 0 ? 0.01 : 0;
   }
@@ -574,7 +533,6 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
   Future<void> _createPaidOrder(String picked, double t,
       {double mollen = 0, String xyfOrderNo = '', int xyfChannel = 0,
        List<Map<String, dynamic>> comboLines = const []}) async {
-    final act = activityResult; // 活动快照（清空购物车前）
     final cartPayload = <Map<String, dynamic>>[
       ...cart.map((l) => {
             'id': l.goods['id'],
@@ -586,18 +544,6 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
             'image': _img(l.goods),
             'gift_qty': l.giftQty, // 单行赠送数量（小票打 0 元行，不计价）v3.3.231
           }),
-      // 赠品以 0 元行随单提交（v3.3.222）
-      for (final g in act.gifts)
-        {
-          'id': g.goods['id'],
-          'name': '${g.title}（赠品）',
-          'price': 0,
-          'quantity': g.qty,
-          'unit': g.byWeight ? g.unit : '',
-          'guige': '${g.goods['guige'] ?? ''}',
-          'image': _img(g.goods),
-          'gift_qty': 0,
-        },
     ];
 
     if (picked == '会员支付' && comboLines.isEmpty) {
@@ -665,18 +611,13 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
   Future<void> _afterPaid(String orderNo, String method, double t, {double mollen = 0, String payMethodText = ''}) async {
     // 现金结算自动弹钱箱（v3.3.202，异步不阻塞收银）
     CashDrawer.autoOpen(method == '组合支付' ? '现金' : method);
-    final act = activityResult; // 清空购物车前取活动快照
     if (await PrintPrefs.on('retail')) {
       final hasWeigh = cart.any((l) => l.byWeight);
       final vipQr = await PrintPrefs.on('vipqr'); // 会员服务二维码开关（v3.3.292e）
       CloudPrinter.printRetail(
         CloudPrinter.retailReceipt(
           orderNo: orderNo, payMethod: payMethodText.isEmpty ? method : payMethodText, total: t,
-          activityDiscount: act.discount, activityLines: act.labels, mollen: mollen,
-          gifts: [
-            for (final g in act.gifts)
-              {'name': g.title, 'quantity': g.qty, 'unit': g.byWeight ? g.unit : '', 'byWeight': g.byWeight},
-          ],
+          mollen: mollen,
           cart: cart.map((l) => {'name': l.goods['title'], 'price': l.unitPrice, 'quantity': l.payNum, 'unit': l.byWeight ? l.unit : '', 'gift_qty': l.giftQty, if (l.isVipPriced) 'vip_priced': 1}).toList(),
           vipId: vip == null || !vipQr ? 0 : int.tryParse('${vip!['id']}') ?? 0, // 会员服务二维码（v3.3.292c，可关）
         ),
@@ -685,41 +626,6 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
     }
     _clearCart();
     showDialog(context: context, builder: (_) => _FreshSuccessDialog(orderNo: orderNo, total: t, method: method));
-  }
-
-  // 命中的店铺活动 / 赠品提示条（v3.3.222）
-  Widget _activityBar() {
-    final a = activityResult;
-    if (a.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final t in a.labels)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE5484D).withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.local_offer, size: 13, color: Color(0xFFE5484D)),
-                  const SizedBox(width: 4),
-                  Text(t,
-                      style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFFE5484D))),
-                ]),
-              ),
-          ],
-        ),
-      ),
-    );
   }
 
   double _vipBalance() {
@@ -1183,7 +1089,6 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
             padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
             decoration: const BoxDecoration(border: Border(top: BorderSide(color: PosTheme.line))),
             child: Column(children: [
-              _activityBar(), // 命中的活动与赠品（v3.3.222）
               const SizedBox(height: 14),
               Row(children: [
                 Expanded(

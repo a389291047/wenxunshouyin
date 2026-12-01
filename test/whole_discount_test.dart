@@ -14,7 +14,6 @@ void main() {
       cart: [
         {'name': '菠萝包', 'price': 8, 'quantity': 4, 'unit': ''},
       ],
-      activityDiscount: 0,
       wholeDiscount: 3.2,
       wholeLabel: '整单折扣 8折',
     );
