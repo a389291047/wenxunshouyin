@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../core/api.dart';
 import '../core/bt_printer.dart';
@@ -11,6 +10,7 @@ import '../core/session.dart';
 import '../core/theme.dart';
 import '../core/usb_printer.dart';
 import 'fapiao_dialog.dart';
+import 'num_keypad.dart';
 import 'widgets.dart';
 
 /// 订单卡片（订单管理页共用）：左侧订单信息卡，右侧购物清单卡（默认5项，超出折叠）
@@ -745,16 +745,39 @@ class _RefundDialog extends StatefulWidget {
 class _RefundDialogState extends State<_RefundDialog> {
   late final List<int> refundQty; // 按商品退款时每行退几件（上限=剩余件数）
   int mode = 0; // 0=整单退款（默认退剩余可退全部）1=按商品 2=按金额（v3.3.292f：用券单商品合计会超出可退，按金额直接输）
-  String amountInput = ''; // 按金额退款输入
-  final amountCtrl = TextEditingController();
+  String amountInput = ''; // 按金额退款输入（NumKeypad 键入）
+  bool amountActive = true; // 按金额模式：共用键盘当前作用域（true=金额 false=权限密码）
   String reason = ''; // 退款原因（触摸屏选项）
   String pwd = ''; // 权限密码（9宫格数字键盘输入）
   static const List<String> _reasons = ['反结账', '顾客退款', '其他'];
 
-  @override
-  void dispose() {
-    amountCtrl.dispose();
-    super.dispose();
+  /// 共用键盘路由（v3.3.292f 按金额模式）：金额/权限密码双作用域，规则同无码商品
+  /// 金额：整数最多 5 位、小数最多 2 位；密码：纯数字 6 位
+  void _padKey(String k) {
+    setState(() {
+      if (amountActive) {
+        if (k == 'C') {
+          amountInput = '';
+        } else if (k == 'B') {
+          if (amountInput.isNotEmpty) amountInput = amountInput.substring(0, amountInput.length - 1);
+        } else if (k == '.') {
+          if (!amountInput.contains('.')) amountInput = amountInput.isEmpty ? '0.' : '$amountInput.';
+        } else {
+          final dot = amountInput.indexOf('.');
+          if (dot == -1) {
+            if (amountInput.length < 5) amountInput += k;
+          } else if (amountInput.length - dot - 1 < 2) {
+            amountInput += k;
+          }
+        }
+      } else if (k == 'C') {
+        pwd = '';
+      } else if (k == 'B') {
+        if (pwd.isNotEmpty) pwd = pwd.substring(0, pwd.length - 1);
+      } else if (pwd.length < 6) {
+        pwd += k;
+      }
+    });
   }
 
   String _name(Map g) => '${g['title'] ?? g['name'] ?? g['goods_name'] ?? ''}';
@@ -892,10 +915,12 @@ class _RefundDialogState extends State<_RefundDialog> {
             ),
           ]),
           const SizedBox(height: 12),
-          // 权限密码（显示框 + 9宫格数字键盘）
-          _pwdBox(),
-          const SizedBox(height: 10),
-          _pwdPad(),
+          // 权限密码（显示框 + 9宫格数字键盘）；按金额模式密码改走上方共用 NumKeypad
+          if (mode != 2) ...[
+            _pwdBox(),
+            const SizedBox(height: 10),
+            _pwdPad(),
+          ],
           const SizedBox(height: 16),
           BigButton(
             '确认退款 ¥${Fmt.money(amount)}',
@@ -1045,20 +1070,26 @@ class _RefundDialogState extends State<_RefundDialog> {
     );
   }
 
-  /// 按金额退款：直接输入退款额（上限=剩余可退；用券单按商品合计常超出可退，此模式最常用）
+  /// 按金额退款：金额/权限密码两个展示框（点击切换键盘作用域）+ 无码商品同款 NumKeypad（带小数点）
   Widget _amountInput() {
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      PosField(
-        controller: amountCtrl,
-        autofocus: true,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        icon: Icons.payments_outlined,
-        hint: '输入退款金额（最多 ¥${Fmt.money(widget.refundable)}）',
-        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-        onChanged: (v) => setState(() => amountInput = v.trim()),
-      ),
-      const SizedBox(height: 10),
-      _infoRow('剩余可退', '¥${Fmt.money(widget.refundable)}'),
+    return Column(children: [
+      Row(children: [
+        Expanded(child: _fieldBox(
+          label: '退款金额',
+          value: amountInput.isEmpty ? '0.00' : amountInput,
+          active: amountActive,
+          onTap: () => setState(() => amountActive = true),
+          valueColor: inputAmount > 0 ? PosTheme.red : PosTheme.textHint,
+        )),
+        const SizedBox(width: 14),
+        Expanded(child: _fieldBox(
+          label: '权限密码（6位）',
+          value: pwd.isEmpty ? '------' : '•' * pwd.length,
+          active: !amountActive,
+          onTap: () => setState(() => amountActive = false),
+          valueColor: pwd.isEmpty ? PosTheme.textHint : PosTheme.textMain,
+        )),
+      ]),
       if (amountInput.isNotEmpty && !amountValid) ...[
         const SizedBox(height: 8),
         Container(
@@ -1069,7 +1100,34 @@ class _RefundDialogState extends State<_RefundDialog> {
               style: const TextStyle(fontSize: 12, color: PosTheme.red)),
         ),
       ],
+      const SizedBox(height: 12),
+      NumKeypad(onKey: _padKey, dotActive: amountActive, keyHeight: 50),
     ]);
+  }
+
+  /// 字段展示框（复用无码商品样式）：点击激活，激活后键盘输入进入该字段
+  Widget _fieldBox({required String label, required String value, required bool active, required VoidCallback onTap, required Color valueColor}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFFFFF7F4) : const Color(0xFFF7F8FA),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: active ? PosTheme.red.withOpacity(0.5) : PosTheme.line, width: active ? 2 : 1),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Text(label, style: TextStyle(fontSize: 13, color: active ? PosTheme.red : PosTheme.textSub, fontWeight: active ? FontWeight.w700 : FontWeight.w400)),
+            const Spacer(),
+            if (active) const Icon(Icons.edit, size: 15, color: PosTheme.red),
+          ]),
+          const SizedBox(height: 2),
+          Text(value, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: valueColor)),
+        ]),
+      ),
+    );
   }
 
   Widget _infoRow(String label, String value, {bool big = false}) {
