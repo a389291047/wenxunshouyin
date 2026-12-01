@@ -520,36 +520,29 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
               borderRadius: BorderRadius.vertical(bottom: Radius.circular(14)),
               border: Border(top: BorderSide(color: PosTheme.line)),
             ),
+            // v3.3.292f：零售同款一排按钮（重打/退款/开发票，无图标）；可退金额并入退款按钮文案
             child: Row(children: [
-              // v3.3.292f：可退金额文字改 Expanded+省略，避免「重打+申请退款+开发票」三键同显时溢出
-              if (canRefund)
-                Expanded(
-                  child: Text('剩余可退 ¥${Fmt.money(refundable - refunded)}',
-                      maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
-                )
-              else
-                const Spacer(),
-              OutlinedButton.icon(
-                onPressed: () => _reprintDining(o),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: PosTheme.blue,
-                  side: const BorderSide(color: PosTheme.blue),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                ),
-                icon: const Icon(Icons.print_outlined, size: 17),
-                label: const Text('重打', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+              Expanded(
+                child: BigButton('重打', onTap: () => _reprintDining(o),
+                    height: 46, fontSize: 15.5),
               ),
               if (canRefund) ...[
-                const SizedBox(width: 12),
-                SizedBox(width: 130, child: BigButton('申请退款', onTap: () => _tableRefund(o),
-                    color: PosTheme.red, height: 44)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: BigButton(
+                    refunded > 0
+                        ? '继续退款 · 剩余可退 ¥${Fmt.money(refundable - refunded)}'
+                        : '退款 ¥${Fmt.money(refundable)}',
+                    onTap: () => _tableRefund(o),
+                    color: PosTheme.red, height: 46, fontSize: 15.5),
+                ),
               ],
-              // 开发票（v3.3.291）：已结算、未退款、非会员支付的堂食单
               if (_fapiaoEligible(o)) ...[
-                const SizedBox(width: 12),
-                SizedBox(width: 110, child: BigButton('开发票', onTap: () => _openFapiao(o),
-                    color: const Color(0xFFEDF4FF), textColor: PosTheme.blue, height: 44)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: BigButton('开发票', onTap: () => _openFapiao(o),
+                      color: const Color(0xFFEDF4FF), textColor: PosTheme.blue, height: 46, fontSize: 15.5),
+                ),
               ],
             ]),
           ),
@@ -655,65 +648,31 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
     await showDialog(context: context, builder: (_) => FapiaoDialog(order: o));
   }
 
-  /// 堂食订单退款弹窗：金额（默认整单）+ 原因 + 权限密码
+  /// 堂食订单退款（v3.3.292f）：复用零售 RefundDialog——全额退款 / 按商品 / 按金额 三档
   Future<void> _tableRefund(Map o) async {
     final total = double.tryParse('${o['final_total'] ?? 0}') ?? 0;
     final refunded = double.tryParse('${o['refund_total']}') ?? 0;
     final refundable = double.parse((total - refunded).toStringAsFixed(2));
-    final amtCtl = TextEditingController(text: refundable.toStringAsFixed(2));
-    final reasonCtl = TextEditingController();
-    final pwdCtl = TextEditingController();
-    final ok = await showDialog<bool>(
+    // 菜品行映射为弹窗约定字段（goods_title/unit_price/quantity → name/price/quantity）
+    final goods = <Map<String, dynamic>>[
+      for (final raw in (o['goods_list'] ?? []) as List)
+        if (raw is Map)
+          {
+            'name': '${raw['goods_title'] ?? ''}',
+            'price': double.tryParse('${raw['unit_price'] ?? 0}') ?? 0,
+            'quantity': int.tryParse('${raw['quantity'] ?? 1}') ?? 1,
+          },
+    ];
+    final r = await showDialog<Map>(
       context: context,
-      builder: (dctx) => AlertDialog(
-        title: Text('堂食订单退款 · ${o['table_title'] ?? ''}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-        content: SizedBox(width: 380, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('单号 ${o['order_sn'] ?? '-'} · 实收 ¥${Fmt.money(total)}${refunded > 0 ? ' · 已退 ¥${Fmt.money(refunded)}' : ''}',
-              style: const TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
-          const SizedBox(height: 14),
-          PosField(
-            controller: amtCtl,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            label: '退款金额（不填=整单退 ¥${Fmt.money(refundable)}）',
-            compact: true,
-          ),
-          const SizedBox(height: 12),
-          PosField(
-            controller: reasonCtl,
-            maxLines: 2,
-            label: '退款原因',
-            compact: true,
-          ),
-          const SizedBox(height: 12),
-          PosField(
-            controller: pwdCtl,
-            obscureText: true,
-            keyboardType: TextInputType.number,
-            maxLength: 6,
-            label: '权限密码（6位数字）',
-            icon: Icons.lock_outline,
-            compact: true,
-          ),
-          const SizedBox(height: 8),
-          const Text('会员余额支付原路退回余额；现金/扫码登记退款线下原路退回。', style: TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
-        ])),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('取消')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: PosTheme.red),
-            onPressed: () => Navigator.pop(dctx, true),
-            child: const Text('确认退款'),
-          ),
-        ],
-      ),
+      builder: (_) => RefundDialog(order: o, goods: goods, total: total, refundable: refundable),
     );
-    if (ok != true || !mounted) return;
-    final amount = double.tryParse(amtCtl.text.trim()) ?? 0;
-    final reason = reasonCtl.text.trim();
-    final pwd = pwdCtl.text.trim();
-    if (reason.isEmpty) { toast(context, '请填写退款原因', error: true); return; }
-    if (pwd.length != 6 || int.tryParse(pwd) == null) { toast(context, '权限密码须为6位数字', error: true); return; }
-    if (amount > refundable) { toast(context, '退款金额超出剩余可退金额', error: true); return; }
+    if (r == null || !mounted) return;
+    final amount = double.tryParse('${r['amount']}') ?? 0;
+    final reason = '${r['reason']}';
+    final pwd = '${r['password']}';
+    if (reason.isEmpty) { toast(context, '请选择退款原因', error: true); return; }
+    if (amount <= 0 || amount > refundable + 0.001) { toast(context, '退款金额无效', error: true); return; }
     loadingDialog(context, '退款中…');
     try {
       final r = await Api.diningOrderRefund(

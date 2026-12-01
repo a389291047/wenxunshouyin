@@ -336,7 +336,7 @@ class _OrderDetailPanelState extends State<OrderDetailPanel> {
     if (!canRefund) return;
     final r = await showDialog<Map>(
       context: context,
-      builder: (_) => _RefundDialog(
+      builder: (_) => RefundDialog(
         order: o,
         goods: goods,
         total: total,
@@ -731,18 +731,19 @@ class _OrderDetailPanelState extends State<OrderDetailPanel> {
 
 /// 退款弹窗：整单 / 部分退款（按商品行选数量）+ 退款密码
 /// 返回 {'reason': String, 'amount': double, 'password': String}
-class _RefundDialog extends StatefulWidget {
+/// 退款弹窗（v3.3.292f 公开：零售/餐饮订单页共用）——三档模式 全额/按商品/按金额
+class RefundDialog extends StatefulWidget {
   final Map order;
   final List<Map<String, dynamic>> goods;
   final double total;
   final double refundable;
   final Map<int, int> refundedGoods; // {行索引: 已退件数}
-  const _RefundDialog({required this.order, required this.goods, required this.total, required this.refundable, this.refundedGoods = const {}});
+  const RefundDialog({required this.order, required this.goods, required this.total, required this.refundable, this.refundedGoods = const {}});
   @override
-  State<_RefundDialog> createState() => _RefundDialogState();
+  State<RefundDialog> createState() => _RefundDialogState();
 }
 
-class _RefundDialogState extends State<_RefundDialog> {
+class _RefundDialogState extends State<RefundDialog> {
   late final List<int> refundQty; // 按商品退款时每行退几件（上限=剩余件数）
   int mode = 0; // 0=整单退款（默认退剩余可退全部）1=按商品 2=按金额（v3.3.292f：用券单商品合计会超出可退，按金额直接输）
   String amountInput = ''; // 按金额退款输入（NumKeypad 键入）
