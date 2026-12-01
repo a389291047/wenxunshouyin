@@ -2549,17 +2549,8 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
                   ),
                 ),
               if (coupon != null || wholeRate > 0 || wholePrice > 0) const SizedBox(height: 10),
-              // 五键一行（v3.3.292：优惠券/挂单/清空/整单折扣/整单改价，小尺寸适配触屏）
+              // 五键一行（v3.3.292e：挂单/清空/优惠券/整单折扣/整单改价，小尺寸适配触屏）
               Row(children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 44,
-                    child: BigButton('优惠券', onTap: cart.isEmpty ? null : _pickCoupon,
-                        color: coupon != null ? const Color(0xFFFFE9DF) : PosTheme.tint,
-                        textColor: PosTheme.accentLive, height: 44, fontSize: 12.5),
-                  ),
-                ),
-                const SizedBox(width: 8),
                 Expanded(
                   child: SizedBox(
                     height: 44,
@@ -2579,6 +2570,15 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
                     height: 44,
                     child: BigButton('清空', onTap: cart.isEmpty ? null : _clearCart,
                         color: const Color(0xFFF2F3F7), textColor: PosTheme.textSub, height: 44, fontSize: 12.5),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: BigButton('优惠券', onTap: cart.isEmpty ? null : _pickCoupon,
+                        color: coupon != null ? const Color(0xFFFFE9DF) : PosTheme.tint,
+                        textColor: PosTheme.accentLive, height: 44, fontSize: 12.5),
                   ),
                 ),
                 const SizedBox(width: 8),
