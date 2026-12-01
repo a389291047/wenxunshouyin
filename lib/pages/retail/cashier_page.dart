@@ -718,9 +718,10 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
   }
 
   /// 清空购物车：设置里开启「清空购物车前弹窗确认」（默认开）时先弹确认框（v3.3.292c，权限码控制已取消）
-  Future<void> _clearCart() async {
+  /// confirm=false 跳过确认框——收款成功后的自动清空不弹窗（v3.3.292g）
+  Future<void> _clearCart({bool confirm = true}) async {
     if (cart.isEmpty) return;
-    if (await ClearPin.confirmEnabled()) {
+    if (confirm && await ClearPin.confirmEnabled()) {
       if (!mounted) return;
       final ok = await showClearCartConfirm(context, count: count, total: total);
       if (!ok || !mounted) return;
@@ -1148,7 +1149,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
             alsoCloud: cart.any((l) => l.byWeight), // 称重订单云打印机同步一份（v3.3.214）
           ).catchError((_) => <String, dynamic>{});
         }
-        _clearCart();
+        _clearCart(confirm: false); // 收款成功自动清空，不弹确认框
         showDialog(context: context, builder: (_) => _SuccessDialog(orderNo: orderNo, total: t, method: picked));
       } on ApiError catch (e) {
         if (mounted) Navigator.pop(context);
@@ -1205,7 +1206,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
         ).catchError((_) => <String, dynamic>{});
       }
 
-      _clearCart();
+      _clearCart(confirm: false); // 收款成功自动清空，不弹确认框
       showDialog(context: context, builder: (_) => _SuccessDialog(orderNo: orderNo, total: t, method: comboLines.length >= 2 ? '组合支付' : picked));
     } on ApiError catch (e) {
       if (mounted) Navigator.pop(context);
