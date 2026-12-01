@@ -2833,10 +2833,10 @@ class _TableBillDialogState extends State<_TableBillDialog> {
                         final vp = _dishVipPrice(g);
                         final hasVip = vip != null && _vipDiscOn && vp != orig;
                         if (!hasVip) {
-                          return Text('¥${Fmt.money(orig)}', style: const TextStyle(fontSize: 13.5, color: PosTheme.accent, fontWeight: FontWeight.w800));
+                          return Text('¥${Fmt.money(orig)}', style: const TextStyle(fontSize: 13.5, color: PosTheme.accent, fontWeight: FontWeight.w800, fontFamily: PosTheme.priceFont));
                         }
                         return Row(children: [
-                          Text('¥${Fmt.money(vp)}', style: const TextStyle(fontSize: 13.5, color: PosTheme.accent, fontWeight: FontWeight.w800)),
+                          Text('¥${Fmt.money(vp)}', style: const TextStyle(fontSize: 13.5, color: PosTheme.accent, fontWeight: FontWeight.w800, fontFamily: PosTheme.priceFont)),
                           const SizedBox(width: 4),
                           Flexible(child: Text('¥${Fmt.money(orig)}', maxLines: 1, overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontSize: 10.5, color: PosTheme.textHint, decoration: TextDecoration.lineThrough, decorationColor: PosTheme.textHint))),
@@ -3387,7 +3387,7 @@ class _PreorderDialogState extends State<_PreorderDialog> {
                       const SizedBox(height: 5),
                       Text('${g['title']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 2),
-                      Text('¥${Fmt.money(g['amount'] ?? g['price'])}', style: const TextStyle(fontSize: 13.5, color: PosTheme.accent, fontWeight: FontWeight.w800)),
+                      Text('¥${Fmt.money(g['amount'] ?? g['price'])}', style: const TextStyle(fontSize: 13.5, color: PosTheme.accent, fontWeight: FontWeight.w800, fontFamily: PosTheme.priceFont)),
                     ]),
                   ),
                 ),

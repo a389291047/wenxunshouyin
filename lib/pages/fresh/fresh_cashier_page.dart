@@ -986,12 +986,12 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
     final hasVip = vip != null && _vipDiscOn && vipP != orig;
     if (!hasVip) {
       return Text('¥${Fmt.money(orig)}', maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 17, color: FreshColors.accent, fontWeight: FontWeight.w800));
+          style: const TextStyle(fontSize: 17, color: FreshColors.accent, fontWeight: FontWeight.w800, fontFamily: PosTheme.priceFont));
     }
     return Row(children: [
       Flexible(
         child: Text('¥${Fmt.money(vipP)}', maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 17, color: FreshColors.accent, fontWeight: FontWeight.w800)),
+            style: const TextStyle(fontSize: 17, color: FreshColors.accent, fontWeight: FontWeight.w800, fontFamily: PosTheme.priceFont)),
       ),
       const SizedBox(width: 4),
       Flexible(

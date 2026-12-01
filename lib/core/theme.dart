@@ -53,6 +53,12 @@ class PosTheme {
   static const blue = Color(0xFF2B7FFF);
   static const amber = Color(0xFFFF9F0A);
 
+  /// 价格数字专用字体（v3.3.292e）：全局苹方（PingFang SC）最粗只有 Semibold，
+  /// 写 w800 也封顶半粗；价格数字改用 Helvetica Neue 渲染出真黑体（macOS 系统自带，
+  /// Windows 无此字体时 Flutter 回退默认字体，Segoe UI/Arial 同样有 Bold）。
+  /// 只用于纯「¥数字/单位」文本，不含中文，避免混排字体不一致。
+  static const String priceFont = 'Helvetica Neue';
+
   /// [weight]：全局字重（设置 → 显示设置 → 字体粗细）。
   /// null = 正常（沿用默认主题）；w700=加粗；w300=细。
   /// 只覆盖主题里的正文/标题字重，组件内显式写死 fontWeight 的强调文字保持原样。

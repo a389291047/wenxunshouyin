@@ -2100,13 +2100,13 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     if (!hasVip) {
       return Text(weighted ? '¥${Fmt.money(orig)}/${_unitOf(g)}' : '¥${Fmt.money(orig)}',
           maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: fontSize * f, color: PosTheme.accentLive, fontWeight: FontWeight.w800));
+          style: TextStyle(fontSize: fontSize * f, color: PosTheme.accentLive, fontWeight: FontWeight.w800, fontFamily: PosTheme.priceFont));
     }
     return Row(children: [
       Flexible(
         child: Text(weighted ? '¥${Fmt.money(vipP)}/${_unitOf(g)}' : '¥${Fmt.money(vipP)}',
             maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: fontSize * f, color: PosTheme.accentLive, fontWeight: FontWeight.w800)),
+            style: TextStyle(fontSize: fontSize * f, color: PosTheme.accentLive, fontWeight: FontWeight.w800, fontFamily: PosTheme.priceFont)),
       ),
       const SizedBox(width: 5),
       Text('¥${Fmt.money(orig)}',
