@@ -100,6 +100,11 @@ class _FapiaoDialogState extends State<FapiaoDialog> {
       status = -1;
       statusMsg = e.message;
       log = null;
+    } catch (e) {
+      // v3.3.292f：超时/解析异常兜底——不捕获的话 loading 永远 true，弹窗一直转圈
+      status = -1;
+      statusMsg = e is TimeoutException ? '网络请求超时，请检查网络后重试' : '加载失败：$e';
+      log = null;
     }
     if (mounted) setState(() => loading = false);
   }
@@ -120,6 +125,8 @@ class _FapiaoDialogState extends State<FapiaoDialog> {
       await _load();
     } on ApiError catch (e) {
       if (mounted) toast(context, e.message, error: true);
+    } catch (e) {
+      if (mounted) toast(context, e is TimeoutException ? '网络请求超时，请重试' : '保存失败：$e', error: true);
     }
     if (mounted) setState(() => savingCfg = false);
   }
@@ -154,6 +161,8 @@ class _FapiaoDialogState extends State<FapiaoDialog> {
       _startPolling();
     } on ApiError catch (e) {
       if (mounted) toast(context, e.message, error: true);
+    } catch (e) {
+      if (mounted) toast(context, e is TimeoutException ? '网络请求超时，请重试' : '提交失败：$e', error: true);
     }
     if (mounted) setState(() => submitting = false);
   }
@@ -200,6 +209,11 @@ class _FapiaoDialogState extends State<FapiaoDialog> {
       if (mounted) {
         Navigator.pop(context);
         toast(context, e.message, error: true);
+      }
+    } catch (e) {
+      if (mounted) {
+        Navigator.pop(context);
+        toast(context, e is TimeoutException ? '网络请求超时，请重试' : '冲红失败：$e', error: true);
       }
     }
   }
