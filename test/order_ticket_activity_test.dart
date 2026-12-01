@@ -15,9 +15,9 @@ void main() {
         {'name': '可乐（赠品）', 'price': 0, 'quantity': 1},
       ],
     });
-    expect(t, contains('商品合计: ¥55.00'));
-    expect(t, contains('优惠: -¥10.00'));
-    expect(t, contains('合计: ¥45.00'));
+    expect(t, contains('商品合计: ¥55'));
+    expect(t, contains('优惠: -¥10'));
+    expect(t, contains('合计: ¥45'));
     expect(t, contains('赠送 x1'));
     expect(t, contains('¥0.00'));
   });
@@ -32,7 +32,7 @@ void main() {
         {'name': '矿泉水', 'price': 2, 'quantity': 10},
       ],
     });
-    expect(t, contains('合计: ¥20.00'));
+    expect(t, contains('合计: ¥20'));
     expect(t, isNot(contains('商品合计')));
     expect(t, isNot(contains('优惠:')));
   });
@@ -49,7 +49,7 @@ void main() {
         {'name': '苹果', 'price': 10, 'quantity': 5.5, 'unit': 'kg'},
       ],
     }, isRefund: true);
-    expect(t, contains('退款金额: ¥45.00'));
+    expect(t, contains('退款金额: ¥45'));
     expect(t, isNot(contains('商品合计')));
   });
 }

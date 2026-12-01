@@ -22,6 +22,7 @@ dependencies:
   package_info_plus: ^8.3.0  # 在线更新：读取当前版本号
   crypto: ^3.0.6       # 在线更新：安装包 MD5 校验
   flutter_svg: ^2.0.10 # 官方品牌 logo（微信支付/支付宝）矢量渲染
+  qr_flutter: ^4.1.0   # 小票预览真实二维码渲染（v3.3.292e）
 dev_dependencies:
   flutter_test:
     sdk: flutter

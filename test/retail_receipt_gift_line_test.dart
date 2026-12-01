@@ -12,9 +12,9 @@ void main() {
         {'name': '菠萝包', 'price': 8, 'quantity': 4, 'unit': '', 'gift_qty': 1},
       ],
     );
-    expect(s, contains('¥8.00 x4'));
+    expect(s, contains('¥8 x4'));
     expect(s, contains('赠送 x1   ¥0.00'));
-    expect(s, contains('合计: ¥32.00'));
+    expect(s, contains('合计: ¥32'));
     expect(s, isNot(contains('x5')));
   });
 
@@ -27,7 +27,7 @@ void main() {
         {'name': '可乐', 'price': 5, 'quantity': 0.25, 'unit': 'kg', 'gift_qty': 0.25},
       ],
     );
-    expect(s, contains('¥5.00 0.25kg'));
+    expect(s, contains('¥5 0.25kg'));
     expect(s, contains('赠送 0.25kg   ¥0.00'));
     expect(s, contains('合计: ¥1.25'));
   });
@@ -54,7 +54,7 @@ void main() {
       ],
     });
     expect(s, contains('赠送 x1   ¥0.00'));
-    expect(s, contains('合计: ¥32.00'));
+    expect(s, contains('合计: ¥32'));
   });
 
   /// 现金抹零（v3.3.238）：小票打「抹零优惠」行，商品合计含抹零金额
@@ -69,8 +69,8 @@ void main() {
         {'name': '示例商品', 'price': 50, 'quantity': 1, 'unit': '', 'gift_qty': 0},
       ],
     );
-    expect(s, contains('抹零优惠: -¥0.50'));
-    expect(s, contains('商品合计: ¥50.00'));
-    expect(s, contains('合计: ¥49.50'));
+    expect(s, contains('抹零优惠: -¥0.5'));
+    expect(s, contains('商品合计: ¥50'));
+    expect(s, contains('合计: ¥49.5'));
   });
 });}

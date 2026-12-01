@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api.dart';
@@ -271,10 +272,31 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
 
     for (final raw in lines) {
       final rawTrim = raw.replaceAll('\r', '').trim();
+      // 二维码行（v3.3.292e）：<QR>...</QR> 渲染为真实二维码（会员服务码等）
+      final qrMatch = RegExp(r'^<qr>(.*)</qr>$', caseSensitive: false).firstMatch(rawTrim);
+      if (qrMatch != null) {
+        final data = qrMatch.group(1)!.trim();
+        if (data.isNotEmpty) {
+          out.add(Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 2),
+            child: Center(
+              child: QrImageView(
+                data: data,
+                size: s.width * 0.29, // 58mm ≈ 86px / 80mm ≈ 123px
+                backgroundColor: Colors.white,
+                eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Color(0xFF23262D)),
+                dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: Color(0xFF23262D)),
+              ),
+            ),
+          ));
+          continue;
+        }
+      }
       // 居中大标题需在剥标签之前识别：旧协议 <CB></CB> / 新协议 <FS2><center></center></FS2>
       final low = rawTrim.toLowerCase();
       final isTitle = low.contains('<cb>') ||
           (low.contains('<center>') && (low.contains('<fs2>') || low.contains('<fs>')));
+      final isCenterOnly = !isTitle && low.contains('<center>'); // 无字号标签的居中行（二维码文案等）
       if (isTitle) {
         final title = rawTrim.replaceAll(RegExp(r'<[A-Za-z/][^>]*>'), '').trim();
         out.add(Padding(
@@ -322,7 +344,7 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
         padding: EdgeInsets.only(top: isTip ? 3 : 0.5, bottom: isTip ? 3 : 0.5),
         child: Text(
           isNote ? t : trimmed,
-          textAlign: isTip ? TextAlign.center : TextAlign.left,
+          textAlign: isTip || isCenterOnly ? TextAlign.center : TextAlign.left,
           style: TextStyle(
             fontFamily: 'Menlo',
             fontFamilyFallback: const ['Menlo', 'Courier New', 'monospace'],
@@ -331,7 +353,7 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
                 : (isNote ? s.fontSize - 0.8 : s.fontSize),
             height: 1.62,
             letterSpacing: 0.1,
-            color: isNote ? PosTheme.textHint : (isTip ? PosTheme.textSub : const Color(0xFF23262D)),
+            color: isNote ? PosTheme.textHint : (isTip || isCenterOnly ? PosTheme.textSub : const Color(0xFF23262D)),
             fontWeight: isMoney || fsDelta > 0 ? FontWeight.w700 : FontWeight.w400,
             fontStyle: isTip ? FontStyle.italic : FontStyle.normal,
           ),

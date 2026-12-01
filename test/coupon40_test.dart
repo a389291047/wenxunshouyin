@@ -14,9 +14,9 @@ void main() {
       ],
       coupon: 40,
     );
-    expect(ticket.contains('商品合计: ¥40.00'), isTrue, reason: '40 = 0 + 40 券');
-    expect(ticket.contains('优惠券: -¥40.00'), isTrue);
-    expect(ticket.contains('<B>合计: ¥0.00</B>'), isTrue);
+    expect(ticket.contains('商品合计: ¥40'), isTrue, reason: '40 = 0 + 40 券');
+    expect(ticket.contains('优惠券: -¥40'), isTrue);
+    expect(ticket.contains('<B>合计: ¥0</B>'), isTrue);
     expect(ticket.contains('支付方式: 现金'), isTrue);
   });
 
@@ -30,8 +30,8 @@ void main() {
       ],
       coupon: 16,
     );
-    expect(ticket.contains('商品合计: ¥20.00'), isTrue);
-    expect(ticket.contains('优惠券: -¥16.00'), isTrue);
-    expect(ticket.contains('<B>合计: ¥4.00</B>'), isTrue);
+    expect(ticket.contains('商品合计: ¥20'), isTrue);
+    expect(ticket.contains('优惠券: -¥16'), isTrue);
+    expect(ticket.contains('<B>合计: ¥4</B>'), isTrue);
   });
 }

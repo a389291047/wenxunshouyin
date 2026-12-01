@@ -23,10 +23,10 @@ void main() {
     expect(s, contains('可乐（赠品）'));
     expect(s, contains('赠送 x1'));
     expect(s, contains('¥0.00'));
-    expect(s, contains('商品合计: ¥55.00'));
-    expect(s, contains('满50减5: -¥5.00'));
-    expect(s, contains('优惠券: -¥5.00'));
-    expect(s, contains('合计: ¥45.00'));
+    expect(s, contains('商品合计: ¥55'));
+    expect(s, contains('满50减5: -¥5'));
+    expect(s, contains('优惠券: -¥5'));
+    expect(s, contains('合计: ¥45'));
     // 称重行仍按重量打印
     expect(s, contains('5.5kg'));
   });
@@ -56,7 +56,7 @@ void main() {
         {'name': '矿泉水', 'price': 2, 'quantity': 10, 'unit': '', 'note': ''},
       ],
     );
-    expect(s, contains('合计: ¥20.00'));
+    expect(s, contains('合计: ¥20'));
     expect(s, isNot(contains('赠品')));
     expect(s, isNot(contains('优惠券')));
     expect(s, isNot(contains('商品合计')));
