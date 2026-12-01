@@ -618,10 +618,10 @@ class CloudPrinter {
       sb.writeln('现金充值: ¥${Fmt.money(czCash)}');
       sb.writeln('扫码充值: ¥${Fmt.money(czScan)}');
     }
-    // 钱箱（v3.3.239）：备付金可改，钱箱现金 = 备付金 + 现金收款 - 现金退款
+    // 钱箱（v3.3.293）：备付金可改，钱箱金额 = 备付金 + 现金收款 + 现金充值 - 现金退款
     sb.writeln('--------------------------------');
     sb.writeln('备付金: ¥${Fmt.money(pettyCash)}');
-    sb.writeln('钱箱现金: ¥${Fmt.money(drawerCash)}');
+    sb.writeln('钱箱金额: ¥${Fmt.money(drawerCash)}');
     sb.writeln('--------------------------------');
     sb.writeln('打印时间: ${DateTime.now().toString().substring(0, 19)}');
     return sb.toString();

@@ -50,7 +50,8 @@ class _ShiftPageState extends State<ShiftPage> {
   /// 备付金存储 key（按商户隔离，本机独立——钱箱实物在哪台机器就记在哪台）
   String get _pettyKey => 'shift_petty_cash_${Session.wenxunId}';
 
-  /// 钱箱现金 = 备付金 + 今日现金收款 - 今日现金退款
+  /// 钱箱金额 = 备付金 + 今日现金收款 + 今日现金充值 - 今日现金退款
+  /// （v3.3.293 现金口径统一：现金收款/现金充值都是实物进钱箱，页面不再单列现金行）
   double get drawerCash {
     final xianjin = double.tryParse('${stats['xianjin']}') ?? 0;
     var cashRefund = 0.0;
@@ -59,7 +60,7 @@ class _ShiftPageState extends State<ShiftPage> {
         cashRefund += double.tryParse('${o['refund_amount']}') ?? 0;
       }
     }
-    final v = pettyCash + xianjin - cashRefund;
+    final v = pettyCash + xianjin + czCash - cashRefund;
     return v < 0 ? 0 : v;
   }
   bool loading = true;
@@ -337,6 +338,51 @@ class _ShiftPageState extends State<ShiftPage> {
     toast(context, '请先到「设置 → USB打印」或「设置 → 蓝牙打印」启用打印机', error: true);
   }
 
+  /// 表格行（v3.3.293 交班页改版）：彩色圆角图标 + 名称 + 右对齐金额
+  Widget _statRow(IconData icon, Color color, String label, String value,
+      {String? sub, VoidCallback? onTap, bool editable = false}) {
+    Widget content() => Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(color: PosTheme.bg, borderRadius: BorderRadius.circular(12)),
+          child: Row(children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
+              child: Icon(icon, color: color, size: 20),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+              if (sub != null) ...[
+                const SizedBox(height: 1),
+                Text(sub, style: const TextStyle(fontSize: 11, color: PosTheme.textHint), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ],
+            ])),
+            if (editable) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.edit, size: 13, color: PosTheme.textHint)),
+            const SizedBox(width: 10),
+            Text(value, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
+          ]),
+        );
+    if (onTap != null) {
+      return InkWell(onTap: onTap, borderRadius: BorderRadius.circular(12), child: content());
+    }
+    return content();
+  }
+
+  /// 分区标题（小竖条 + 文字）
+  Widget _sectionTitle(String t) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 9),
+      child: Row(children: [
+        Container(width: 4, height: 14, decoration: BoxDecoration(color: PosTheme.accent, borderRadius: BorderRadius.circular(2))),
+        const SizedBox(width: 8),
+        Text(t, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(children: [
@@ -379,114 +425,97 @@ class _ShiftPageState extends State<ShiftPage> {
                               ),
                             ]),
                             const Divider(height: 24, color: PosTheme.line),
-                            // 营业总额大字
-                            Row(children: [
-                              const Text('营业总额', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: PosTheme.textSub)),
-                              const Spacer(),
-                              Text('¥${Fmt.money(stats['zongyingye'])}',
-                                  style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: PosTheme.accent)),
-                            ]),
-                            const SizedBox(height: 14),
-                            // 收款明细 2×2
-                            Row(children: [
-                              Expanded(child: StatTile(label: '收款笔数', value: '${(double.tryParse('${stats['bishu']}') ?? 0).toInt()}', icon: Icons.receipt_long, color: PosTheme.blue)),
-                              const SizedBox(width: 10),
-                              Expanded(child: StatTile(label: '扫码收款', value: '¥${Fmt.money(stats['saoma'])}', icon: Icons.qr_code_scanner, color: PosTheme.green)),
-                            ]),
-                            const SizedBox(height: 10),
-                            Row(children: [
-                              Expanded(child: StatTile(label: '会员支付', value: '¥${Fmt.money(stats['vip'])}', icon: Icons.badge_outlined, color: PosTheme.blue)),
-                              const SizedBox(width: 10),
-                              Expanded(child: StatTile(label: '现金收款', value: '¥${Fmt.money(stats['xianjin'])}', icon: Icons.payments_outlined, color: PosTheme.amber)),
-                            ]),
-                            // 抹零 / 钱箱（v3.3.239）：备付金点击可改，钱箱现金 = 备付金 + 现金收款 - 现金退款
-                            const SizedBox(height: 10),
-                            Row(children: [
-                              Expanded(child: StatTile(
-                                  label: '现金抹零（$mollenCount 笔）',
-                                  value: '¥${Fmt.money(mollenTotal)}',
-                                  icon: Icons.savings_outlined, color: PosTheme.green)),
-                              const SizedBox(width: 10),
-                              // 整单折扣 / 整单改价（v3.3.246）：当天有才显示，没有不占位
-                              if (wholeRateCount > 0 || repriceCount > 0) ...[
-                                Expanded(child: StatTile(
-                                    label: wholeRateCount > 0 && repriceCount > 0
-                                        ? '整单优惠（${wholeRateCount + repriceCount} 笔）'
-                                        : (wholeRateCount > 0
-                                            ? '整单折扣（$wholeRateCount 笔）'
-                                            : '整单改价（$repriceCount 笔）'),
-                                    value: '¥${Fmt.money(wholeRateTotal + repriceTotal)}',
-                                    icon: Icons.percent, color: const Color(0xFFE5484D))),
-                                const SizedBox(width: 10),
-                              ],
-                              Expanded(
-                                child: InkWell(
-                                  onTap: _editPetty,
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: Stack(children: [
-                                    StatTile(
-                                        label: '备付金（点击修改）',
-                                        value: '¥${Fmt.money(pettyCash)}',
-                                        icon: Icons.inventory_2_outlined, color: const Color(0xFF7C3AED)),
-                                    const Positioned(
-                                      right: 8, top: 8,
-                                      child: Icon(Icons.edit, size: 14, color: PosTheme.textHint),
-                                    ),
-                                  ]),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(child: StatTile(
-                                  label: '钱箱现金',
-                                  value: '¥${Fmt.money(drawerCash)}',
-                                  icon: Icons.account_balance_wallet_outlined, color: PosTheme.amber)),
-                            ]),
-                            // 餐饮版：零售（wx_order）与堂食（wx_table_order）库表分开，分开展示构成（v3.3.88）
+                            // ---------- 收款明细（表格化，v3.3.293 改版） ----------
+                            _sectionTitle('收款明细'),
+                            _statRow(Icons.receipt_long, PosTheme.blue, '收款笔数',
+                                '${(double.tryParse('${stats['bishu']}') ?? 0).toInt()}'),
+                            _statRow(Icons.qr_code_2_rounded, PosTheme.green, '扫码收款',
+                                '¥${Fmt.money(stats['saoma'])}'),
+                            _statRow(Icons.badge_outlined, PosTheme.blue, '会员支付',
+                                '¥${Fmt.money(stats['vip'])}'),
+                            // 现金统一口径：现金收款/现金充值/备付金全部并入「钱箱金额」（点击改备付金）
+                            _statRow(Icons.account_balance_wallet_rounded, PosTheme.amber, '钱箱金额',
+                                '¥${Fmt.money(drawerCash)}',
+                                sub: '备付金 ¥${Fmt.money(pettyCash)} + 现金收款 − 现金退款 + 现金充值 · 点击修改备付金',
+                                onTap: _editPetty, editable: true),
+                            if (mollenCount > 0)
+                              _statRow(Icons.savings_outlined, PosTheme.green, '现金抹零（$mollenCount 笔）',
+                                  '¥${Fmt.money(mollenTotal)}'),
+                            // 整单折扣 / 整单改价（v3.3.246）：当天有才显示
+                            if (wholeRateCount > 0 || repriceCount > 0)
+                              _statRow(Icons.percent, const Color(0xFFE5484D),
+                                  wholeRateCount > 0 && repriceCount > 0
+                                      ? '整单优惠（${wholeRateCount + repriceCount} 笔）'
+                                      : (wholeRateCount > 0
+                                          ? '整单折扣（$wholeRateCount 笔）'
+                                          : '整单改价（$repriceCount 笔）'),
+                                  '¥${Fmt.money(wholeRateTotal + repriceTotal)}'),
+                            // 餐饮版：零售（wx_order）与堂食（wx_table_order）库表分开（v3.3.88）
                             if (Session.hangye == 2 && ((double.tryParse('${stats['canyin']}') ?? 0) > 0 || (double.tryParse('${stats['lingshou']}') ?? 0) > 0)) ...[
-                              const SizedBox(height: 10),
-                              Row(children: [
-                                Expanded(child: StatTile(label: '开台营业额', value: '¥${Fmt.money(stats['canyin'])}', icon: Icons.restaurant, color: const Color(0xFFF97316))),
-                                const SizedBox(width: 10),
-                                Expanded(child: StatTile(label: '堂食营业额', value: '¥${Fmt.money(stats['lingshou'])}', icon: Icons.storefront_outlined, color: PosTheme.green)),
-                              ]),
+                              _statRow(Icons.restaurant, const Color(0xFFF97316), '开台营业额',
+                                  '¥${Fmt.money(stats['canyin'])}'),
+                              _statRow(Icons.storefront_outlined, PosTheme.green, '堂食营业额',
+                                  '¥${Fmt.money(stats['lingshou'])}'),
                             ],
                             // 餐饮版：挂账统计（v3.3.157）
                             if (Session.hangye == 2 && (gzUnsettledCount > 0 || gzSettledCount > 0)) ...[
-                              const SizedBox(height: 10),
-                              Row(children: [
-                                Expanded(child: StatTile(
-                                    label: '挂账未核销（$gzUnsettledCount 笔）',
-                                    value: '¥${Fmt.money(gzUnsettled)}',
-                                    icon: Icons.receipt_long_outlined, color: PosTheme.red)),
-                                const SizedBox(width: 10),
-                                Expanded(child: StatTile(
-                                    label: '今日已核销（$gzSettledCount 笔）',
-                                    value: '¥${Fmt.money(gzSettled)}',
-                                    icon: Icons.verified_outlined, color: PosTheme.green)),
-                              ]),
+                              _statRow(Icons.receipt_long_outlined, PosTheme.red, '挂账未核销（$gzUnsettledCount 笔）',
+                                  '¥${Fmt.money(gzUnsettled)}'),
+                              _statRow(Icons.verified_outlined, PosTheme.green, '今日已核销（$gzSettledCount 笔）',
+                                  '¥${Fmt.money(gzSettled)}'),
                             ],
-                            // 今日充值统计（v3.3.173）：有充值才显示
+                            // ---------- 充值明细（现金充值已计入钱箱金额） ----------
                             if (czCount > 0) ...[
-                              const SizedBox(height: 10),
-                              Row(children: [
-                                Expanded(child: StatTile(label: '充值笔数', value: '$czCount', icon: Icons.savings_outlined, color: const Color(0xFF7C3AED))),
-                                const SizedBox(width: 10),
-                                Expanded(child: StatTile(label: '现金充值', value: '¥${Fmt.money(czCash)}', icon: Icons.payments_outlined, color: PosTheme.amber)),
-                                const SizedBox(width: 10),
-                                Expanded(child: StatTile(label: '扫码充值', value: '¥${Fmt.money(czScan)}', icon: Icons.qr_code_scanner, color: PosTheme.green)),
-                              ]),
+                              _sectionTitle('充值明细'),
+                              _statRow(Icons.savings_outlined, const Color(0xFF7C3AED), '充值笔数', '$czCount'),
+                              _statRow(Icons.qr_code_2_rounded, PosTheme.green, '扫码充值',
+                                  '¥${Fmt.money(czScan)}'),
                             ],
-                            // 今日用券统计（v3.3.292g）：当天有核销才显示
-                            if (couponCount > 0) ...[
-                              const SizedBox(height: 10),
-                              Row(children: [
-                                Expanded(child: StatTile(
-                                    label: '优惠券（$couponCount 张）',
-                                    value: '-¥${Fmt.money(couponTotal)}',
-                                    icon: Icons.confirmation_number_outlined,
-                                    color: const Color(0xFFF97316))),
+                            // ---------- 今日总营业额（底部，含退款/优惠券明细） ----------
+                            const SizedBox(height: 4),
+                            Container(
+                              padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(colors: [
+                                  PosTheme.accent.withOpacity(0.10),
+                                  PosTheme.accent.withOpacity(0.03),
+                                ]),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: PosTheme.accent.withOpacity(0.16)),
+                              ),
+                              child: Column(children: [
+                                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                                  const Text('今日总营业额', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: PosTheme.textSub)),
+                                  const Spacer(),
+                                  Text('¥${Fmt.money(stats['zongyingye'])}',
+                                      style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: PosTheme.accent)),
+                                ]),
+                                if (refundCount > 0 || couponCount > 0) ...[
+                                  const SizedBox(height: 9),
+                                  if (refundCount > 0)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 4),
+                                      child: Row(children: [
+                                        const Icon(Icons.assignment_return_outlined, size: 14, color: PosTheme.red),
+                                        const SizedBox(width: 6),
+                                        Text('退款（$refundCount 笔）', style: const TextStyle(fontSize: 12.5, color: PosTheme.textSub)),
+                                        const Spacer(),
+                                        Text('−¥${Fmt.money(refundAmount)}',
+                                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: PosTheme.red)),
+                                      ]),
+                                    ),
+                                  if (couponCount > 0)
+                                    Row(children: [
+                                      const Icon(Icons.confirmation_number_outlined, size: 14, color: Color(0xFFF97316)),
+                                      const SizedBox(width: 6),
+                                      Text('优惠券（$couponCount 张）', style: const TextStyle(fontSize: 12.5, color: PosTheme.textSub)),
+                                      const Spacer(),
+                                      Text('−¥${Fmt.money(couponTotal)}',
+                                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Color(0xFFF97316))),
+                                    ]),
+                                ],
                               ]),
-                            ],
+                            ),
                             const Divider(height: 24, color: PosTheme.line),
                             // 打印按钮（按商户开关显示：云打印 / USB 各自独立）
                             if (cloudOn)
@@ -524,18 +553,31 @@ class _ShiftPageState extends State<ShiftPage> {
                               const SizedBox(width: 10),
                               const Text('当天退款', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                             ]),
-                            const SizedBox(height: 16),
-                            // 退款金额大字
-                            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                              Text('¥${Fmt.money(refundAmount)}',
-                                  style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: PosTheme.red)),
-                              const SizedBox(width: 10),
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 6),
-                                child: Text('$refundCount 笔',
-                                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: PosTheme.textSub)),
+                            const SizedBox(height: 14),
+                            // 退款金额大字（浅红底卡，与左卡表格风格统一）
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                              decoration: BoxDecoration(
+                                color: PosTheme.red.withOpacity(0.06),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: PosTheme.red.withOpacity(0.14)),
                               ),
-                            ]),
+                              child: Row(children: [
+                                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  const Text('退款总金额', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: PosTheme.textSub)),
+                                  const SizedBox(height: 2),
+                                  Text('¥${Fmt.money(refundAmount)}',
+                                      style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: PosTheme.red)),
+                                ]),
+                                const Spacer(),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  decoration: BoxDecoration(color: Colors.white.withOpacity(0.75), borderRadius: BorderRadius.circular(20)),
+                                  child: Text('$refundCount 笔',
+                                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PosTheme.red)),
+                                ),
+                              ]),
+                            ),
                             const Divider(height: 24, color: PosTheme.line),
                             Row(children: [
                               const Text('退款明细', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: PosTheme.textSub)),
