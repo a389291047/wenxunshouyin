@@ -521,10 +521,15 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
               border: Border(top: BorderSide(color: PosTheme.line)),
             ),
             child: Row(children: [
+              // v3.3.292f：可退金额文字改 Expanded+省略，避免「重打+申请退款+开发票」三键同显时溢出
               if (canRefund)
-                Text('剩余可退 ¥${Fmt.money(refundable - refunded)}',
-                    style: const TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
-              const Spacer(),
+                Expanded(
+                  child: Text('剩余可退 ¥${Fmt.money(refundable - refunded)}',
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
+                )
+              else
+                const Spacer(),
               OutlinedButton.icon(
                 onPressed: () => _reprintDining(o),
                 style: OutlinedButton.styleFrom(
