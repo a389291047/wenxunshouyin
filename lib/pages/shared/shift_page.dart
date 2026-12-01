@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -47,6 +49,10 @@ class _ShiftPageState extends State<ShiftPage> {
   double couponTotal = 0;
   // 分时营业额（v3.3.293d）：当天订单按小时累计（wx_order，客户端计算）
   List<double> hourlyRevenue = List.filled(24, 0);
+  // 分时收款三口径（v3.3.293e）：店内收款折线图数据源
+  List<double> hourlyScan = List.filled(24, 0);
+  List<double> hourlyCash = List.filled(24, 0);
+  List<double> hourlyVip = List.filled(24, 0);
   // 备付金（v3.3.239）：放在钱箱的起始现金，本机可改，交班小票打印
   double pettyCash = 0;
   // 实点现金（v3.3.293d）：收银员钱箱实点输入，仅本机会话内，不落库
@@ -97,6 +103,9 @@ class _ShiftPageState extends State<ShiftPage> {
       var wRateT = 0.0; var wRateC = 0;
       var wRepT = 0.0; var wRepC = 0;
       final hourly = List<double>.filled(24, 0); // 分时营业额
+      final hScan = List<double>.filled(24, 0);
+      final hCash = List<double>.filled(24, 0);
+      final hVip = List<double>.filled(24, 0);
       final ro = <Map>[];
       try {
         final now = DateTime.now();
@@ -117,11 +126,20 @@ class _ShiftPageState extends State<ShiftPage> {
           for (final o in orders) {
             final ct = '${o['create_time'] ?? ''}';
             if (ct.startsWith(today)) {
-              // 分时营业额：当天订单按小时累计（v3.3.293d）
+              // 分时营业额：当天订单按小时累计（v3.3.293d），并按支付方式拆分（v3.3.293e 折线图）
               if (ct.length >= 13) {
                 final hr = int.tryParse(ct.substring(11, 13));
                 if (hr != null && hr >= 0 && hr < 24) {
-                  hourly[hr] += double.tryParse('${o['total'] ?? 0}') ?? 0;
+                  final amt = double.tryParse('${o['total'] ?? 0}') ?? 0;
+                  hourly[hr] += amt;
+                  final pm = '${o['payment_method'] ?? ''}';
+                  if (pm.contains('现金')) {
+                    hCash[hr] += amt;
+                  } else if (pm.contains('会员')) {
+                    hVip[hr] += amt;
+                  } else {
+                    hScan[hr] += amt;
+                  }
                 }
               }
               // 当天现金抹零累计（wx_order.quiling）
@@ -233,6 +251,9 @@ class _ShiftPageState extends State<ShiftPage> {
         repriceTotal = wRepT;
         repriceCount = wRepC;
         hourlyRevenue = hourly;
+        hourlyScan = hScan;
+        hourlyCash = hCash;
+        hourlyVip = hVip;
         pettyCash = petty;
         cloudOn = cOn;
         usbOn = uOn;
@@ -472,69 +493,60 @@ class _ShiftPageState extends State<ShiftPage> {
     );
   }
 
-  // ---------- 店内收款三列 ----------
+  // ---------- 店内收款（三口径分时折线图，v3.3.293e） ----------
   Widget _payCard() {
     final sum = xianjin + saoma + vip;
-    double frac(double v) => sum <= 0 ? 0 : (v / sum).clamp(0.0, 1.0);
-    String pctText(double v) => sum <= 0 ? '0.0' : (v / sum * 100).toStringAsFixed(1);
+    final hasData = hourlyScan.any((v) => v > 0.004) ||
+        hourlyCash.any((v) => v > 0.004) ||
+        hourlyVip.any((v) => v > 0.004);
     return AppCard(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           const Text('店内收款', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          const SizedBox(width: 6),
+          const Text('分时', style: TextStyle(fontSize: 11, color: PosTheme.textHint)),
           const Spacer(),
           Text('合计 ¥${Fmt.money(sum)}', style: const TextStyle(fontSize: 13, color: PosTheme.textSub)),
         ]),
-        const SizedBox(height: 16),
-        IntrinsicHeight(child: Row(children: [
-          Expanded(child: Padding(
-            padding: const EdgeInsets.only(right: 14),
-            child: _payCol(Icons.qr_code_2_rounded, const Color(0xFF0E7C6B), '扫码收款', saoma, pctText(saoma), frac(saoma)),
-          )),
-          Container(width: 1, color: PosTheme.line),
-          Expanded(child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: _payCol(Icons.payments_outlined, const Color(0xFFD9A33F), '现金收款', xianjin, pctText(xianjin), frac(xianjin)),
-          )),
-          Container(width: 1, color: PosTheme.line),
-          Expanded(child: Padding(
-            padding: const EdgeInsets.only(left: 14),
-            child: _payCol(Icons.badge_outlined, const Color(0xFF7F8EB8), '会员余额消费', vip, pctText(vip), frac(vip)),
-          )),
-        ])),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: _payTotalDot(PosTheme.green, '扫码收款', saoma)),
+          const SizedBox(width: 8),
+          Expanded(child: _payTotalDot(PosTheme.amber, '现金收款', xianjin)),
+          const SizedBox(width: 8),
+          Expanded(child: _payTotalDot(PosTheme.blue, '会员消费', vip)),
+        ]),
+        const SizedBox(height: 14),
+        SizedBox(
+          height: 190,
+          child: hasData
+              ? CustomPaint(
+                  painter: _PayLineChart([
+                    _PaySeries('扫码收款', PosTheme.green, hourlyScan),
+                    _PaySeries('现金收款', PosTheme.amber, hourlyCash),
+                    _PaySeries('会员消费', PosTheme.blue, hourlyVip),
+                  ]),
+                  size: Size.infinite,
+                )
+              : const Center(child: Text('今天暂无收款数据', style: TextStyle(fontSize: 12.5, color: PosTheme.textHint))),
+        ),
       ]),
     );
   }
 
-  Widget _payCol(IconData icon, Color c, String label, double amount, String pctText, double frac) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        Container(
-          width: 28, height: 28,
-          decoration: BoxDecoration(color: c.withOpacity(0.12), borderRadius: BorderRadius.circular(8)),
-          child: Icon(icon, color: c, size: 16),
-        ),
-        const SizedBox(width: 8),
-        Expanded(child: Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
+  Widget _payTotalDot(Color c, String label, double amount) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(color: PosTheme.bg, borderRadius: BorderRadius.circular(10)),
+      child: Row(children: [
+        Container(width: 8, height: 8, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+        const SizedBox(width: 7),
+        Flexible(child: Text(label, style: const TextStyle(fontSize: 11.5, color: PosTheme.textSub), maxLines: 1, overflow: TextOverflow.ellipsis)),
+        const Spacer(),
+        Text('¥${Fmt.money(amount)}', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: c), maxLines: 1, overflow: TextOverflow.ellipsis),
       ]),
-      const SizedBox(height: 12),
-      Text('¥${Fmt.money(amount)}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-      const SizedBox(height: 8),
-      ClipRRect(
-        borderRadius: BorderRadius.circular(4),
-        child: Container(
-          height: 4,
-          color: PosTheme.bg,
-          child: FractionallySizedBox(
-            alignment: Alignment.centerLeft,
-            widthFactor: frac,
-            child: Container(color: c),
-          ),
-        ),
-      ),
-      const SizedBox(height: 7),
-      Text('占比 $pctText%', style: const TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
-    ]);
+    );
   }
 
   // ---------- 会员充值 ----------
@@ -852,4 +864,111 @@ class _ShiftPageState extends State<ShiftPage> {
       ]),
     );
   }
+}
+
+/// 店内收款分时折线图数据系列
+class _PaySeries {
+  final String label;
+  final Color color;
+  final List<double> values; // 24 小时
+  const _PaySeries(this.label, this.color, this.values);
+}
+
+/// 店内收款三口径折线图（v3.3.293e）：CustomPainter 实现，无第三方图表依赖
+class _PayLineChart extends CustomPainter {
+  final List<_PaySeries> series;
+  _PayLineChart(this.series);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // 统计有数据的小时范围与最大值
+    var start = 24, end = -1;
+    var maxV = 0.0;
+    for (final s in series) {
+      for (var h = 0; h < 24; h++) {
+        if (s.values[h] > 0.004) {
+          if (h < start) start = h;
+          if (h > end) end = h;
+        }
+        if (s.values[h] > maxV) maxV = s.values[h];
+      }
+    }
+    if (end < start) return;
+    // 范围太小时左右各扩 1 小时，避免只剩一个点看不出趋势
+    if (end - start < 2) {
+      start = (start - 1).clamp(0, 23);
+      end = (end + 1).clamp(0, 23);
+    }
+    const left = 8.0, right = 8.0, top = 16.0, bottom = 22.0;
+    final w = size.width - left - right;
+    final chartH = size.height - top - bottom;
+    double xFor(int hh) => left + (hh - start) / (end - start) * w;
+    final yMax = _niceMax(maxV);
+    double yFor(double v) => top + (1 - (v / yMax)) * chartH;
+
+    // 横向网格 3 条（顶/中/底）+ 左侧数值标签
+    final gridPaint = Paint()
+      ..color = const Color(0xFFE3E7ED)
+      ..strokeWidth = 1;
+    for (final f in const [0.0, 0.5, 1.0]) {
+      final y = top + f * chartH;
+      canvas.drawLine(Offset(left, y), Offset(size.width - right, y), gridPaint);
+      _label(canvas, '¥${_fmtY(yMax * (1 - f))}', Offset(0, y - 6),
+          const TextStyle(fontSize: 9, color: Color(0xFFAEB6C2)));
+    }
+    // x 轴时间标签
+    final step = (((end - start) / 6).ceil()).clamp(1, 24);
+    for (var h = start; h <= end; h += step) {
+      _label(canvas, '$h时', Offset(xFor(h) - 8, size.height - 16),
+          const TextStyle(fontSize: 9, color: Color(0xFFAEB6C2)));
+    }
+
+    // 三条折线 + 数据点
+    for (final s in series) {
+      final line = Path();
+      var first = true;
+      for (var h = start; h <= end; h++) {
+        final p = Offset(xFor(h), yFor(s.values[h]));
+        first ? line.moveTo(p.dx, p.dy) : line.lineTo(p.dx, p.dy);
+        first = false;
+      }
+      canvas.drawPath(
+          line,
+          Paint()
+            ..color = s.color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.2
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round);
+      for (var h = start; h <= end; h++) {
+        if (s.values[h] <= 0.004 && maxV > 0) continue;
+        final p = Offset(xFor(h), yFor(s.values[h]));
+        canvas.drawCircle(p, 3.2, Paint()..color = Colors.white);
+        canvas.drawCircle(
+            p, 3.2, Paint()..color = s.color..style = PaintingStyle.stroke..strokeWidth = 2);
+      }
+    }
+  }
+
+  double _niceMax(double v) {
+    if (v <= 0) return 1;
+    final mag = math.pow(10, (math.log(v) / math.ln10).floor()).toDouble();
+    final d = v / mag;
+    final n = d <= 1 ? 1.0 : d <= 2 ? 2.0 : d <= 5 ? 5.0 : 10.0;
+    return n * mag;
+  }
+
+  String _fmtY(double v) =>
+      v >= 1000 ? '${(v / 1000).toStringAsFixed(v % 1000 == 0 ? 0 : 1)}k' : v.toStringAsFixed(0);
+
+  void _label(Canvas canvas, String text, Offset at, TextStyle style) {
+    final tp = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: TextDirection.ltr)
+      ..layout();
+    tp.paint(canvas, at);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PayLineChart oldDelegate) => true;
 }
