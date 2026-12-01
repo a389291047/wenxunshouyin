@@ -57,7 +57,7 @@ void main() {
     expect(ticket.contains('赠送 0.25kg   ¥0.00'), isTrue, reason: '称重赠送带单位');
   });
 
-  test('交班单：抹零 / 备付金 / 钱箱现金段落', () {
+  test('交班单：抹零 / 备付金 / 钱箱金额段落', () {
     final ticket = CloudPrinter.shiftReceipt(
       zongyingye: 182.41,
       bishu: 8,
@@ -71,7 +71,7 @@ void main() {
     );
     expect(ticket.contains('现金抹零: -¥1.23 (2 笔)'), isTrue);
     expect(ticket.contains('备付金: ¥200'), isTrue);
-    expect(ticket.contains('钱箱现金: ¥381.18'), isTrue);
+    expect(ticket.contains('钱箱金额: ¥381.18'), isTrue);
   });
 
   test('交班单：当天无抹零不打抹零行，备付金/钱箱始终打印', () {
@@ -86,7 +86,7 @@ void main() {
     );
     expect(ticket.contains('现金抹零'), isFalse);
     expect(ticket.contains('备付金: ¥0'), isTrue);
-    expect(ticket.contains('钱箱现金: ¥100'), isTrue);
+    expect(ticket.contains('钱箱金额: ¥100'), isTrue);
   });
 
   test('SharedPreferences 备付金 key 按商户隔离（冒烟）', () async {
