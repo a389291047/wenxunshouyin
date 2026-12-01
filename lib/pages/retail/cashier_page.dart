@@ -1195,6 +1195,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
               vipName: '${vip!['name'] ?? vip!['xm'] ?? ''}', // 会员昵称/手机号（v3.3.249）
               vipPhone: '${vip!['phone'] ?? ''}',
               vipBalance: balAfter, // 卡内余额（会员支付专用）
+              vipId: int.tryParse('${vip!['id']}') ?? 0, // 会员服务二维码（v3.3.292c）
             ),
             alsoCloud: cart.any((l) => l.byWeight), // 称重订单云打印机同步一份（v3.3.214）
           ).catchError((_) => <String, dynamic>{});
@@ -1252,6 +1253,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
             // 选中会员时打「会员」行（v3.3.249）；余额只在会员支付分支打
             vipName: vip == null ? '' : '${vip!['name'] ?? vip!['xm'] ?? ''}',
             vipPhone: vip == null ? '' : '${vip!['phone'] ?? ''}',
+            vipId: vip == null ? 0 : int.tryParse('${vip!['id']}') ?? 0, // 会员服务二维码（v3.3.292c）
           ),
           alsoCloud: cart.any((l) => l.byWeight), // 称重订单云打印机同步一份（v3.3.214）
         ).catchError((_) => <String, dynamic>{});

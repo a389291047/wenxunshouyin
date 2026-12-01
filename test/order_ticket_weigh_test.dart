@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wenxun/core/cloud_printer.dart';
+import 'package:wenxun/core/esc_pos.dart';
 
 /// v3.3.213 订单补打小票称重商品回归：
 /// 症状：零售订单（含称重商品）在订单管理页补打 USB 小票，
@@ -101,5 +102,28 @@ void main() {
     expect(ticket.contains('湖南小炒肉'), isTrue);
     expect(ticket.contains('x1'), isTrue);
     expect(ticket.contains('¥38'), isTrue);
+  });
+
+  test('会员服务二维码（v3.3.292c）：vipId>0 打 <QR> 激活码，未选会员不打', () {
+    final t1 = CloudPrinter.retailReceipt(
+        orderNo: 'DD007', payMethod: '现金', total: 10,
+        cart: [], vipId: 88);
+    expect(t1.contains('<QR>https://shop.wx-zf.com/index/vip/auth?vip_id=88</QR>'), isTrue,
+        reason: '会员激活码与副屏同源 /index/vip/auth');
+    expect(t1.contains('充值 / 查消费记录'), isTrue, reason: '底部文案居中说明');
+    final t2 = CloudPrinter.retailReceipt(
+        orderNo: 'DD008', payMethod: '现金', total: 10,
+        cart: []);
+    expect(t2.contains('<QR>'), isFalse, reason: '未选会员不出二维码');
+  });
+
+  test('ESC/POS 编码：<QR> 行转二维码指令，标签不按文本打印', () {
+    final bytes = EscPos.encode('A\n<QR>https://shop.wx-zf.com/index/vip/auth?vip_id=88</QR>\nB\n');
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    expect(hex.contains('1d286b'), isTrue, reason: 'GS ( k 二维码指令存在');
+    final text = String.fromCharCodes(bytes);
+    expect(text.contains('<QR>'), isFalse, reason: '标签不得按文本打印');
+    expect(text.contains('A'), isTrue);
+    expect(text.contains('B'), isTrue);
   });
 }

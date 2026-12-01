@@ -348,6 +348,7 @@ class CloudPrinter {
     String vipName = '', // 会员昵称（v3.3.249，选中会员时打「会员」行）
     String vipPhone = '', // 会员手机号
     double? vipBalance, // 会员支付后剩余金额（v3.3.249，仅会员支付传，后端 balance）
+    int vipId = 0, // 会员 id（v3.3.292c）：>0 时小票底部打会员服务二维码（充值/消费记录同一码）
   }) {
     final sb = StringBuffer();
     sb.writeln('<FS2><center>$shopTitle</center></FS2>');
@@ -416,6 +417,13 @@ class CloudPrinter {
     }
     if (vipBalance != null) sb.writeln('卡内余额: ¥${Fmt.money(vipBalance)}');
     sb.writeln('谢谢惠顾，欢迎下次光临');
+    // 会员服务二维码（v3.3.292c）：与副屏激活码同源（/index/vip/auth），
+    // 微信扫码直达会员页——充值、查消费记录都是这个码；本地 USB/蓝牙走 ESC/POS QR，云打印走易联云 <QR>
+    if (vipId > 0) {
+      sb.writeln('--------------------------------');
+      sb.writeln('<QR>${Api.base}/index/vip/auth?vip_id=$vipId</QR>');
+      sb.writeln('<center>微信扫一扫 · 充值 / 查消费记录</center>');
+    }
     return sb.toString();
   }
 

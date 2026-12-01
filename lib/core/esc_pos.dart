@@ -23,6 +23,9 @@ class EscPos {
   static final RegExp _tagRe =
       RegExp(r'</?(CB|C|B|BOLD|FS|FS2|FB|FH|FH2|FW|FW2|center|right|left)>', caseSensitive: false);
 
+  /// 二维码行 `<QR>内容</QR>`（v3.3.292c）：本地打印转 ESC/POS QR 指令；针式机跳过
+  static final RegExp _qrRe = RegExp(r'^<QR>(.+?)</QR>$', caseSensitive: false);
+
   /// 把云打印文本格式转成 ESC/POS 字节流（热敏小票机）
   /// mode = 'pos'（热敏 ESC/POS）| 'escp'（针式 ESC/P2，如 EPSON LQ 系列）
   /// [textW] 版心宽（针式用）：小票内容排版列数，整张小票按版心在页面上水平居中；
@@ -42,6 +45,12 @@ class EscPos {
       final t = raw.trim();
       if (t.isEmpty) {
         out.add([0x0A]);
+        continue;
+      }
+      // 二维码行（v3.3.292c）：会员激活码等，转 ESC/POS QR 指令
+      final qrm = _qrRe.firstMatch(t);
+      if (qrm != null) {
+        _qr(out, qrm.group(1)!);
         continue;
       }
       // 标记识别（剥标签前）：center=居中，fs2=倍大，fs=加高一档，fb=加粗
@@ -115,6 +124,7 @@ class EscPos {
       final center = lower.contains('<center>') || lower.contains('<cb>');
       final double = lower.contains('<fs2>') || lower.contains('<cb>');
       final bold = lower.contains('<fb>') || lower.contains('<cb>') || lower.contains('<bold>');
+      if (_qrRe.hasMatch(t)) continue; // 针式机打不了二维码：整行跳过
       final text = t.replaceAll(_tagRe, '');
       if (text.isEmpty) {
         rows.add({'empty': true});
@@ -220,5 +230,20 @@ class EscPos {
       out.add([0x1D, 0x21, 0x00]);
       out.add([0x1B, 0x45, 0]);
     }
+  }
+
+  /// ESC/POS 二维码（v3.3.292c）：GS ( k 标准指令，居中、模块 6（58mm 约 2.2cm/边）、纠错 M
+  static void _qr(BytesBuilder out, String data) {
+    final bytes = gbk.encode(data); // 内容含中文也能扫（GBK 字节按原样进 QR）
+    out.add([0x1B, 0x61, 1]); // 居中
+    out.add([0x1D, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00]); // 选模型 2
+    out.add([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, 0x06]); // 模块大小 6
+    out.add([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31]); // 纠错级 M
+    final n = bytes.length + 3;
+    final pL = n & 0xFF, pH = (n >> 8) & 0xFF;
+    out.add([0x1D, 0x28, 0x6B, pL, pH, 0x31, 0x50, 0x30]);
+    out.add(bytes); // 存数据
+    out.add([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30]); // 打印
+    out.add([0x1B, 0x61, 0]);
   }
 }

@@ -677,6 +677,7 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
               {'name': g.title, 'quantity': g.qty, 'unit': g.byWeight ? g.unit : '', 'byWeight': g.byWeight},
           ],
           cart: cart.map((l) => {'name': l.goods['title'], 'price': l.unitPrice, 'quantity': l.payNum, 'unit': l.byWeight ? l.unit : '', 'gift_qty': l.giftQty, if (l.isVipPriced) 'vip_priced': 1}).toList(),
+          vipId: vip == null ? 0 : int.tryParse('${vip!['id']}') ?? 0, // 会员服务二维码（v3.3.292c）
         ),
         alsoCloud: hasWeigh, // 称重订单本地出票后云打印机同步一份（v3.3.214）
       ).catchError((_) => <String, dynamic>{});
