@@ -76,8 +76,8 @@ void main() {
         {'name': '可乐', 'price': 4, 'quantity': 2, 'unit': ''},
       ],
     });
-    expect(ticket.contains('合计: ¥44.00'), isTrue, reason: '未退款订单合计应是订单总额');
-    expect(ticket.contains('合计: ¥0.00'), isFalse);
+    expect(ticket.contains('合计: ¥44'), isTrue, reason: '未退款订单合计应是订单总额（金额去尾零 v3.3.292b）');
+    expect(ticket.contains('合计: ¥0'), isFalse);
   });
 
   test('退款单合计取 refund_amount', () {
@@ -100,6 +100,6 @@ void main() {
     });
     expect(ticket.contains('湖南小炒肉'), isTrue);
     expect(ticket.contains('x1'), isTrue);
-    expect(ticket.contains('¥38.00'), isTrue);
+    expect(ticket.contains('¥38'), isTrue);
   });
 }

@@ -215,7 +215,7 @@ class _FapiaoDialogState extends State<FapiaoDialog> {
         const SizedBox(width: 8),
         const Text('电子发票', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
         const Spacer(),
-        Text('¥${orderAmount.toStringAsFixed(2)}',
+        Text('¥${Fmt.money(orderAmount)}',
             style: const TextStyle(fontSize: 15, color: PosTheme.textSub, fontWeight: FontWeight.w600)),
       ]),
       content: SizedBox(

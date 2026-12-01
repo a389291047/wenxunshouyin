@@ -429,14 +429,14 @@ class _CustomerScreenPageState extends State<CustomerScreenPage> {
             child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('合计 ¥${total.toStringAsFixed(2)}',
+                  Text('合计 ¥${Fmt.money(total)}',
                       style: TextStyle(
                           fontSize: 13 * s,
                           color: const Color(0xFF6B7686),
                           fontWeight: FontWeight.w600)),
                   if (discount > 0) ...[
                     SizedBox(height: 3 * s),
-                    Text('优惠 -¥${discount.toStringAsFixed(2)}',
+                    Text('优惠 -¥${Fmt.money(discount)}',
                         style: TextStyle(
                             fontSize: 12.5 * s,
                             color: const Color(0xFFE5484D),
@@ -447,7 +447,7 @@ class _CustomerScreenPageState extends State<CustomerScreenPage> {
               Text('应收',
                   style: TextStyle(fontSize: 14 * s, color: const Color(0xFF6B7686))),
               SizedBox(width: 8 * s),
-              Text('¥${payable.toStringAsFixed(2)}',
+              Text('¥${Fmt.money(payable)}',
                   style: TextStyle(
                       fontSize: 38 * s,
                       fontWeight: FontWeight.w900,
@@ -484,7 +484,7 @@ class _CustomerScreenPageState extends State<CustomerScreenPage> {
         SizedBox(width: 10 * s),
         Expanded(
           flex: 2,
-          child: Text('$qty$unit × ${price.toStringAsFixed(2)}',
+          child: Text('$qty$unit × ${Fmt.money(price)}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.right,
@@ -494,7 +494,7 @@ class _CustomerScreenPageState extends State<CustomerScreenPage> {
         SizedBox(width: 10 * s),
         Expanded(
           flex: 1,
-          child: Text('¥${amount.toStringAsFixed(2)}',
+          child: Text('¥${Fmt.money(amount)}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.right,

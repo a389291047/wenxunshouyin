@@ -116,9 +116,15 @@ class PosTheme {
 
 /// 通用格式化
 class Fmt {
+  /// 金额去尾零（v3.3.292）：3.58→3.58、3.60→3.6、10.00→10（全版本价格/余额显示统一）
   static String money(dynamic v) {
     final n = double.tryParse('$v') ?? 0;
-    return n.toStringAsFixed(2);
+    var s = n.toStringAsFixed(2);
+    if (s.contains('.')) {
+      s = s.replaceAll(RegExp(r'0+$'), '');
+      if (s.endsWith('.')) s = s.substring(0, s.length - 1);
+    }
+    return s;
   }
 
   static String date(dynamic v) {

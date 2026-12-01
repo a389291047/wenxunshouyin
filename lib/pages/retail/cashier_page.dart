@@ -2598,34 +2598,41 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
                 ),
               ]),
               const SizedBox(height: 10),
-              // 收款按钮：件数+合计并入按钮（v3.3.292），高度收窄
+              // 收款按钮：件数做左上角小角标（v3.3.292b），去合计、价格粗体醒目
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: SizedBox(
                   width: double.infinity,
                   height: 52,
-                  child: BigButton('', onTap: cart.isEmpty ? null : _checkout, height: 52,
-                    child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
-                      const Text('收款', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white)),
-                      const SizedBox(width: 12),
-                      Text('共 $count 件', style: TextStyle(fontSize: 12.5, color: Colors.white.withValues(alpha: 0.85))),
-                      const SizedBox(width: 12),
-                      Flexible(
+                  child: Stack(children: [
+                    SizedBox(
+                      width: double.infinity,
+                      height: 52,
+                      child: BigButton('', onTap: cart.isEmpty ? null : _checkout, height: 52,
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
-                          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                            Text('合计 ', style: TextStyle(fontSize: 12.5, color: Colors.white.withValues(alpha: 0.85))),
-                            if (couponApplied > 0 || actDiscount > 0 || wholeCut > 0 || wholeRepriceCut > 0) ...[
-                              Text('¥${Fmt.money(total)}',
-                                  style: TextStyle(fontSize: 13, color: Colors.white.withValues(alpha: 0.7), decoration: TextDecoration.lineThrough)),
-                              const SizedBox(width: 5),
-                            ],
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            const Text('收款 ', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white)),
                             Text('¥${Fmt.money(payable)}',
-                                style: const TextStyle(fontSize: 22, color: Colors.white, fontWeight: FontWeight.w800)),
+                                style: const TextStyle(fontSize: 24, color: Colors.white, fontWeight: FontWeight.w900)),
                           ]),
+                        )),
+                    ),
+                    // 左上角件数角标（小字）
+                    if (count > 0)
+                      Positioned(
+                        top: 3, left: 10,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.22),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text('共 $count 件',
+                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Colors.white.withValues(alpha: 0.95))),
                         ),
                       ),
-                    ])),
+                  ]),
                 ),
               ),
             ]),

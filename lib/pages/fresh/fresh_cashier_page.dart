@@ -1169,32 +1169,49 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
             decoration: const BoxDecoration(border: Border(top: BorderSide(color: PosTheme.line))),
             child: Column(children: [
               _activityBar(), // 命中的活动与赠品（v3.3.222）
-              Row(children: [
-                Text('共 $count 件', style: const TextStyle(fontSize: 14.5, color: PosTheme.textSub)),
-                const Spacer(),
-                Text('合计 ', style: const TextStyle(fontSize: 15, color: PosTheme.textSub)),
-                if (actDiscount > 0) ...[
-                  Text('¥${Fmt.money(total)}',
-                      style: const TextStyle(fontSize: 16, color: PosTheme.textHint, decoration: TextDecoration.lineThrough)),
-                  const SizedBox(width: 8),
-                ],
-                Text('¥${Fmt.money(payable)}', style: const TextStyle(fontSize: 30, color: FreshColors.accent, fontWeight: FontWeight.w800)),
-              ]),
               const SizedBox(height: 14),
               Row(children: [
                 Expanded(
                   child: SizedBox(
-                    height: 62,
-                    child: BigButton('清空', onTap: cart.isEmpty ? null : _clearCart, color: const Color(0xFFF2F3F7), textColor: PosTheme.textSub, height: 62),
+                    height: 52,
+                    child: BigButton('清空', onTap: cart.isEmpty ? null : _clearCart, color: const Color(0xFFF2F3F7), textColor: PosTheme.textSub, height: 52),
                   ),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
                   flex: 2,
                   child: SizedBox(
-                    height: 62,
-                    child: BigButton('收款 ¥${Fmt.money(payable)}', onTap: cart.isEmpty ? null : _checkout, height: 62,
-                      color: FreshColors.accent),
+                    height: 52,
+                    child: Stack(children: [
+                      SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: BigButton('', onTap: cart.isEmpty ? null : _checkout, height: 52,
+                          color: FreshColors.accent,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Text('收款 ', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white)),
+                              Text('¥${Fmt.money(payable)}',
+                                  style: TextStyle(fontSize: 24, color: Colors.white, fontWeight: FontWeight.w900)),
+                            ]),
+                          )),
+                      ),
+                      // 左上角件数角标（小字）
+                      if (count > 0)
+                        Positioned(
+                          top: 3, left: 10,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.25),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text('共 $count 件',
+                                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Colors.white.withValues(alpha: 0.95))),
+                          ),
+                        ),
+                    ]),
                   ),
                 ),
               ]),
