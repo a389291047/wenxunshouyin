@@ -214,7 +214,7 @@ class _OrderDetailPanelState extends State<OrderDetailPanel> {
     final choice = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('补打小票 · 选择打印方式', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700)),
+        title: const Text('重打小票 · 选择打印方式', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700)),
         children: [
           SimpleDialogOption(
             onPressed: cloudOn ? () => Navigator.pop(ctx, 'cloud') : null,
@@ -557,29 +557,37 @@ class _OrderDetailPanelState extends State<OrderDetailPanel> {
                 ),
         ),
         const SizedBox(height: 12),
-        // ---- 操作按钮（补打：弹窗选择云打印 / USB 直连） ----
-        BigButton('补打小票', onTap: busy ? null : _pickPrint, height: 48),
-        // 开发票（v3.3.291）：非会员支付的已支付未退款订单
-        if (_fapiaoEligible) ...[
-          const SizedBox(height: 9),
-          BigButton('开发票',
-              onTap: busy ? null : _openFapiao,
-              color: const Color(0xFFEDF4FF), textColor: PosTheme.blue, height: 46),
-        ],
-        // 退款按钮：可退才显示；超时限（扫码仅当天/现金·余额7天）隐藏按钮，改为下方灰色提示（与充值订单一致）
-        if (canRefund) ...[
-          const SizedBox(height: 9),
-          BigButton(
-            refunded > 0
-                ? '继续退款 · 剩余可退 ¥${Fmt.money(refundable)}'
-                : '退款 ¥${Fmt.money(total)}',
-            onTap: busy ? null : _refund,
-            color: const Color(0xFFFDEEEE), textColor: PosTheme.red, height: 46),
-        ] else if (refundSt == 1) ...[
+        // ---- 操作按钮（v3.3.292e：一行排布：重打 / 开发票 / 退款；重打弹窗选择云打印 / USB 直连） ----
+        Row(children: [
+          Expanded(
+            child: BigButton('重打', onTap: busy ? null : _pickPrint, height: 46, fontSize: 15.5),
+          ),
+          // 开发票（v3.3.291）：非会员支付的已支付未退款订单
+          if (_fapiaoEligible) ...[
+            const SizedBox(width: 9),
+            Expanded(
+              child: BigButton('开发票',
+                  onTap: busy ? null : _openFapiao,
+                  color: const Color(0xFFEDF4FF), textColor: PosTheme.blue, height: 46, fontSize: 15.5),
+            ),
+          ],
+          // 退款按钮：可退才显示；超时限（扫码仅当天/现金·余额7天）隐藏按钮，改为下方灰色提示（与充值订单一致）
+          if (canRefund) ...[
+            const SizedBox(width: 9),
+            Expanded(
+              child: BigButton(
+                refunded > 0 ? '继续退款' : '退款 ¥${Fmt.money(total)}',
+                onTap: busy ? null : _refund,
+                color: const Color(0xFFFDEEEE), textColor: PosTheme.red, height: 46, fontSize: 15.5),
+            ),
+          ],
+        ]),
+        // 退款中 / 时限不可退提示（整行展示，v3.3.276 样式不变）
+        if (!canRefund && refundSt == 1) ...[
           const SizedBox(height: 9),
           BigButton('退款中…', onTap: null,
               color: const Color(0xFFFDEEEE), textColor: PosTheme.red, height: 46),
-        ] else if (refundSt != 2 && refundable > 0) ...[
+        ] else if (!canRefund && refundSt != 2 && refundable > 0) ...[
           // 时限不可退（含「已退款」refund_status=2 不再提示）
           const SizedBox(height: 10),
           Text('该笔暂不支持退款：${refundBlockReason}',
