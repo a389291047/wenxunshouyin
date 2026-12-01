@@ -55,10 +55,12 @@ class BigButton extends StatelessWidget {
   final Color textColor;
   final double height;
   final double? width;
+  final double fontSize;
+  final Widget? child; // 自定义内容（v3.3.292：收款按钮内嵌件数/合计）；传入时忽略 text
 
   /// [color] 不传 = 主操作按钮：选了配色方案时用方案渐变，未选择配色时用旧版品牌橙纯色；
   /// 传颜色 = 纯色按钮（挂单/清空等次要操作）。
-  const BigButton(this.text, {super.key, this.onTap, this.color, this.textColor = Colors.white, this.height = 52, this.width});
+  const BigButton(this.text, {super.key, this.onTap, this.color, this.textColor = Colors.white, this.height = 52, this.width, this.fontSize = 17, this.child});
 
   @override
   Widget build(BuildContext context) {
@@ -94,7 +96,7 @@ class BigButton extends StatelessWidget {
             child: Container(
               height: height,
               alignment: Alignment.center,
-              child: Text(text, style: TextStyle(color: textColor, fontSize: 17, fontWeight: FontWeight.w600)),
+              child: child ?? Text(text, style: TextStyle(color: textColor, fontSize: fontSize, fontWeight: FontWeight.w600)),
             ),
           ),
         ),

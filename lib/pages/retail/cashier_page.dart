@@ -15,6 +15,7 @@ import '../../core/layout_prefs.dart';
 import '../../core/pay_methods.dart';
 import '../../core/print_prefs.dart';
 import '../../core/scale.dart';
+import '../../ui/coupon_dialog.dart';
 import '../../core/search_focus.dart';
 import '../../core/session.dart';
 import '../../core/store_activity.dart';
@@ -134,8 +135,8 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
   /// 商品会员价（无折扣返回原价）
   double _memberPriceOf(Map g) => VipLv.priceOf(_price(g), _vipDisc);
 
-  int couponSel = 0; // 优惠券档位（v3.3.242）：0未选 1=5元券 2=8.4元券(满16.8)，互斥单选
-  bool get couponOn => couponSel > 0; // 兼容旧引用（v3.3.219 语义：有券在用）
+  Map? coupon; // 选用的优惠券（v3.3.292）：商户在「稳讯收银」小程序创建，弹窗选用；null=未用券
+  bool get couponOn => coupon != null; // 兼容旧引用（v3.3.219 语义：有券在用）
   double wholeRate = 0; // 整单折扣（v3.3.246）：8.5 = 8.5折，0 无；与整单改价互斥
   double wholePrice = 0; // 整单改价（v3.3.246）：>0 时直接按此价收款（禁止 0 元购）
 
@@ -461,11 +462,6 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
   // 件数：按件商品累加数量，称重行按 1 笔计
   int get count => cart.fold(0, (s, l) => s + (l.byWeight ? 1 : l.num.round()));
 
-  /// 优惠券档位（v3.3.247 三档）：5元券（合计>5可用）/ 8.4元券（必须满16.8）/ 40元券（无门槛直接扣，可0元购）
-  static const double couponValue = 5.0;
-  static const double coupon2Value = 8.4;
-  static const double coupon2Threshold = 16.8;
-  static const double coupon3Value = 40.0;
   /// 整单优惠基数（v3.3.246）：活动优惠后的金额
   double get wholeBase => total - actDiscount;
   /// 折扣文本：8.5 → '8.5'，8 → '8'
@@ -488,22 +484,29 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
   }
   /// 券的门槛基数：活动/整单折扣后的金额（v3.3.222）
   double get couponBase => wholeBase - wholeCut;
-  /// 优惠券实际抵扣：按所选档位核算；不达门槛/不足面额不生效（避免 0 元单）
-  /// 40元券（v3.3.247）：无门槛、直接扣除 40，允许 0 元购
+  /// 券面额 / 门槛（v3.3.292：来自小程序创建的 wx_coupon）
+  double get couponAmount => double.tryParse('${coupon?['amount'] ?? 0}') ?? 0;
+  double get couponMin => double.tryParse('${coupon?['min'] ?? coupon?['min_amount'] ?? 0}') ?? 0;
+  /// 优惠券实际抵扣：达门槛才生效；有门槛券最多抵到基数（不产生 0 元单）
+  /// 无门槛券（min=0）直接扣面额，允许 0 元购
   double get couponApplied {
-    if (couponSel == 1) return couponBase > couponValue ? couponValue : 0;
-    if (couponSel == 2) return couponBase >= coupon2Threshold ? coupon2Value : 0;
-    if (couponSel == 3) return coupon3Value;
-    return 0;
+    if (coupon == null) return 0;
+    if (couponMin > 0) {
+      if (couponBase < couponMin) return 0;
+      return couponAmount <= couponBase ? couponAmount : couponBase;
+    }
+    return couponAmount;
   }
+  /// 无门槛券在用：允许扣完为 0 元（v3.3.247 语义延续到通用券）
+  bool get couponZeroOk => coupon != null && couponMin <= 0;
   /// 应收金额 = 合计 - 活动优惠 - 整单折扣 - 优惠券抵扣（v3.3.246 整单折扣/改价接入）
   /// 整单改价时直接按改价收款；最低 0.01 元，不产生 0 元单
-  /// 例外：40元券（v3.3.247）直接扣除、允许 0 元购，扣完为负按 0 收
+  /// 例外：无门槛券（v3.3.292）直接扣除、允许 0 元购，扣完为负按 0 收
   double get payable {
     final v = wholePrice > 0
         ? wholePrice
         : total - actDiscount - wholeCut - couponApplied;
-    if (couponSel == 3) {
+    if (couponZeroOk) {
       final r = double.parse(v.toStringAsFixed(2));
       return r > 0 ? r : 0;
     }
@@ -766,7 +769,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
       cart.clear();
       vip = null;
       _vipDisc = 10;
-      couponSel = 0; // 优惠券随清空重置（v3.3.219）
+      coupon = null; // 优惠券随清空重置（v3.3.292）
       wholeRate = 0; // 整单折扣随清空重置（v3.3.246）
       wholePrice = 0; // 整单改价随清空重置（v3.3.246）
     });
@@ -829,7 +832,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     setState(() {
       wholePrice = double.parse(v.toStringAsFixed(2));
       wholeRate = 0; // 折扣与改价互斥
-      couponSel = 0; // 改价即最终价，优惠券一并清除
+      coupon = null; // 改价即最终价，优惠券一并清除
     });
   }
 
@@ -913,6 +916,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
       _vipDisc = 10;
       wholeRate = 0; // 挂单不携带整单折扣（v3.3.246）
       wholePrice = 0;
+      coupon = null; // 挂单不携带优惠券（v3.3.292）
     });
     await _saveHolds();
     _saveCartLocal(); // 挂单后购物车已清空，同步本地（v3.3.255）
@@ -975,7 +979,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
         ..addAll(items);
       _setVip(v); // 取单恢复会员并按其等级重算各行会员价（v3.3.289）
       holds.remove(h);
-      couponSel = 0; // 取单重置优惠券（v3.3.219）
+      coupon = null; // 取单重置优惠券（v3.3.292）
       wholeRate = 0; // 取单重置整单折扣/改价（v3.3.246）
       wholePrice = 0;
     });
@@ -2514,63 +2518,50 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
                     },
                   ),
           ),
-          // 底部结算（v3.3.246 重排：金额行 / 券标签行 / 清空+挂单行 / 整单折扣+改价行 / 收款行）
+          // 底部结算（v3.3.292 重排：生效标签行 / 五键一行 / 收款行[含件数+合计]）
           Container(
             padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
             decoration: const BoxDecoration(border: Border(top: BorderSide(color: PosTheme.line))),
             child: Column(children: [
               _activityBar(), // 命中的活动与赠品（v3.3.222）
-              // 金额行：共 N 件左、合计右；合计段 FittedBox 缩放，窄屏不再溢出/重叠（v3.3.246 修复全屏显示异常）
-              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Text('共 $count 件', style: const TextStyle(fontSize: 14.5, color: PosTheme.textSub)),
-                const Spacer(),
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                      Text('合计 ', style: const TextStyle(fontSize: 15, color: PosTheme.textSub)),
-                      if (couponApplied > 0 || actDiscount > 0 || wholeCut > 0 || wholeRepriceCut > 0) ...[
-                        Text('¥${Fmt.money(total)}',
-                            style: const TextStyle(fontSize: 16, color: PosTheme.textHint, decoration: TextDecoration.lineThrough)),
-                        const SizedBox(width: 8),
-                      ],
-                      Text('¥${Fmt.money(payable)}', style: TextStyle(fontSize: 30, color: PosTheme.accentLive, fontWeight: FontWeight.w800)),
-                    ]),
+              // 生效优惠标签行：仅在有券/整单优惠时显示（点 × 清除）
+              if (coupon != null || wholeRate > 0 || wholePrice > 0)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      if (coupon != null)
+                        _wholeTag(
+                            couponApplied > 0
+                                ? '${coupon!['title']} -¥${Fmt.money(couponApplied)}'
+                                : '${coupon!['title']} 未达门槛'
+                            , () => setState(() => coupon = null)),
+                      if (wholeRate > 0)
+                        _wholeTag('整单 ${_rateText(wholeRate)}折 -¥${Fmt.money(wholeCut)}',
+                            () => setState(() => wholeRate = 0)),
+                      if (wholePrice > 0)
+                        _wholeTag('整单改价 ¥${Fmt.money(wholePrice)}',
+                            () => setState(() => wholePrice = 0)),
+                    ],
                   ),
                 ),
-              ]),
-              // 券标签 / 整单优惠标签行：自动换行，不再与合计挤在同一行
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    _couponChip(1), // 5元优惠券（v3.3.219）
-                    _couponChip(2), // 8.4元券·满16.8可用（v3.3.242）
-                    _couponChip(3), // 40元优惠券·无门槛直接扣可0元购（v3.3.247）
-                    if (wholeRate > 0)
-                      _wholeTag('整单 ${_rateText(wholeRate)}折 -¥${Fmt.money(wholeCut)}',
-                          () => setState(() => wholeRate = 0)),
-                    if (wholePrice > 0)
-                      _wholeTag('整单改价 ¥${Fmt.money(wholePrice)}',
-                          () => setState(() => wholePrice = 0)),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              // 清空 + 挂单（v3.3.246 换位：清空在左、挂单在右），单独一行
+              if (coupon != null || wholeRate > 0 || wholePrice > 0) const SizedBox(height: 10),
+              // 五键一行（v3.3.292：优惠券/挂单/清空/整单折扣/整单改价，小尺寸适配触屏）
               Row(children: [
                 Expanded(
                   child: SizedBox(
-                    height: 54,
-                    child: BigButton('清空', onTap: cart.isEmpty ? null : _clearCart, color: const Color(0xFFF2F3F7), textColor: PosTheme.textSub, height: 54),
+                    height: 44,
+                    child: BigButton('优惠券', onTap: cart.isEmpty ? null : _pickCoupon,
+                        color: coupon != null ? const Color(0xFFFFE9DF) : PosTheme.tint,
+                        textColor: PosTheme.accentLive, height: 44, fontSize: 12.5),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: SizedBox(
-                    height: 54,
+                    height: 44,
                     child: BigButton(
                       holds.isEmpty
                           ? '挂单'
@@ -2578,45 +2569,63 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
                       onTap: (cart.isEmpty && holds.isEmpty) ? null : _holdTap,
                       color: PosTheme.tint,
                       textColor: PosTheme.accentLive,
-                      height: 54),
+                      height: 44, fontSize: 12.5),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: BigButton('清空', onTap: cart.isEmpty ? null : _clearCart,
+                        color: const Color(0xFFF2F3F7), textColor: PosTheme.textSub, height: 44, fontSize: 12.5),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: BigButton('整单折扣', onTap: _editWholeRate,
+                        color: PosTheme.tint, textColor: PosTheme.accentLive, height: 44, fontSize: 12.5),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: BigButton('整单改价', onTap: _editWholePrice,
+                        color: PosTheme.tint, textColor: PosTheme.accentLive, height: 44, fontSize: 12.5),
                   ),
                 ),
               ]),
               const SizedBox(height: 10),
-              // 整单折扣 / 整单改价（v3.3.246 新增）
-              Row(children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 50,
-                    child: BigButton(
-                      wholeRate > 0 ? '整单折扣 ${_rateText(wholeRate)}折' : '整单折扣',
-                      onTap: _editWholeRate,
-                      color: PosTheme.tint,
-                      textColor: PosTheme.accentLive,
-                      height: 50),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: SizedBox(
-                    height: 50,
-                    child: BigButton(
-                      wholePrice > 0 ? '整单改价 ¥${Fmt.money(wholePrice)}' : '整单改价',
-                      onTap: _editWholePrice,
-                      color: PosTheme.tint,
-                      textColor: PosTheme.accentLive,
-                      height: 50),
-                  ),
-                ),
-              ]),
-              const SizedBox(height: 10),
-              // 收款按钮：单独一行，左右留间距、中间撑满（v3.3.246）
+              // 收款按钮：件数+合计并入按钮（v3.3.292），高度收窄
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: SizedBox(
                   width: double.infinity,
-                  height: 62,
-                  child: BigButton('收款 ¥${Fmt.money(payable)}', onTap: cart.isEmpty ? null : _checkout, height: 62),
+                  height: 52,
+                  child: BigButton('', onTap: cart.isEmpty ? null : _checkout, height: 52,
+                    child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
+                      const Text('收款', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white)),
+                      const SizedBox(width: 12),
+                      Text('共 $count 件', style: TextStyle(fontSize: 12.5, color: Colors.white.withValues(alpha: 0.85))),
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                            Text('合计 ', style: TextStyle(fontSize: 12.5, color: Colors.white.withValues(alpha: 0.85))),
+                            if (couponApplied > 0 || actDiscount > 0 || wholeCut > 0 || wholeRepriceCut > 0) ...[
+                              Text('¥${Fmt.money(total)}',
+                                  style: TextStyle(fontSize: 13, color: Colors.white.withValues(alpha: 0.7), decoration: TextDecoration.lineThrough)),
+                              const SizedBox(width: 5),
+                            ],
+                            Text('¥${Fmt.money(payable)}',
+                                style: const TextStyle(fontSize: 22, color: Colors.white, fontWeight: FontWeight.w800)),
+                          ]),
+                        ),
+                      ),
+                    ])),
                 ),
               ),
             ]),
@@ -2661,41 +2670,13 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     );
   }
 
-  // 优惠券标签（v3.3.247 三档）：5元券（合计>5可用）/ 8.4元券（必须满16.8）/ 40元券（无门槛直接扣，可0元购）
-  Widget _couponChip(int tier) {
-    final value = tier == 1 ? couponValue : (tier == 2 ? coupon2Value : coupon3Value);
-    final applied = couponSel == tier && couponApplied > 0;
-    final selected = couponSel == tier;
-    final notEnough = tier == 2 && couponBase < coupon2Threshold; // 8.4元券未达门槛
-    final c = applied
-        ? const Color(0xFFE5484D)
-        : notEnough
-            ? PosTheme.textHint
-            : (selected ? PosTheme.textHint : PosTheme.accentLive);
-    final label = applied
-        ? '优惠券已减¥${Fmt.money(value)}'
-        : tier == 1
-            ? '5元优惠券'
-            : tier == 2
-                ? (notEnough ? '8.4元券·满¥16.8可用' : '8.4元优惠券')
-                : '40元优惠券';
-    return InkWell(
-      onTap: cart.isEmpty ? null : () => setState(() => couponSel = couponSel == tier ? 0 : tier),
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: applied ? c.withValues(alpha: 0.12) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: applied ? c : (selected ? PosTheme.line : c.withValues(alpha: notEnough ? 0.35 : 0.5))),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(applied ? Icons.check_circle : Icons.local_offer_outlined, size: 16, color: c),
-          const SizedBox(width: 5),
-          Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c)),
-        ]),
-      ),
+  // 优惠券选择弹窗（v3.3.292）：商户在「稳讯收银」小程序里创建，桌面端弹窗查看/选用
+  Future<void> _pickCoupon() async {
+    final picked = await showDialog<Map>(
+      context: context,
+      builder: (_) => CouponPickerDialog(selected: coupon, baseAmount: couponBase),
     );
+    if (picked != null) setState(() => coupon = picked);
   }
 
   // 整单折扣/改价 生效标签（v3.3.246）：点 × 清除

@@ -964,6 +964,15 @@ class Api {
     return r;
   }
 
+  // ==================== 优惠券（商户在小程序里创建，桌面端选用，v3.3.292） ====================
+
+  /// 商户优惠券列表（wx_coupon，status=1 启用中；表不存在/为空返回 []）
+  static Future<List> couponList(int wenxunId) async {
+    final r = await post('/shouyin/coupon/index', {'wenxun_id': wenxunId});
+    if ('${r['code']}' != '200') throw ApiError('${r['msg'] ?? '获取优惠券失败'}');
+    return (r['list'] ?? []) as List;
+  }
+
   // ==================== 订单配送（美团/京东秒送/淘宝闪购） ====================
 
   /// 平台配置列表
