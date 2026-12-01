@@ -7,6 +7,7 @@ import '../../core/display_prefs.dart';
 import '../../core/api.dart';
 import '../../core/cart_prefs.dart';
 import '../../core/cash_drawer.dart';
+import '../../core/clear_pin.dart';
 import '../../core/cloud_printer.dart';
 import '../../core/pay_methods.dart';
 import '../../core/print_prefs.dart';
@@ -15,6 +16,7 @@ import '../../core/session.dart';
 import '../../core/store_activity.dart';
 import '../../core/theme.dart';
 import '../../core/vip_price.dart';
+import '../../ui/clear_confirm.dart';
 import '../../ui/vip_recharge.dart';
 import '../../ui/cart_line_dialog.dart';
 import '../../ui/widgets.dart';
@@ -416,6 +418,17 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
         },
       ),
     ));
+  }
+
+  /// 清空按钮入口：设置开启「清空购物车前弹窗确认」（默认开）时先确认（v3.3.292c）
+  Future<void> _clearCartTap() async {
+    if (cart.isEmpty) return;
+    if (await ClearPin.confirmEnabled()) {
+      if (!mounted) return;
+      final ok = await showClearCartConfirm(context, count: count, total: total);
+      if (!ok || !mounted) return;
+    }
+    _clearCart();
   }
 
   void _clearCart() {
@@ -1174,7 +1187,7 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
                 Expanded(
                   child: SizedBox(
                     height: 52,
-                    child: BigButton('清空', onTap: cart.isEmpty ? null : _clearCart, color: const Color(0xFFF2F3F7), textColor: PosTheme.textSub, height: 52),
+                    child: BigButton('清空', onTap: cart.isEmpty ? null : _clearCartTap, color: const Color(0xFFF2F3F7), textColor: PosTheme.textSub, height: 52),
                   ),
                 ),
                 const SizedBox(width: 14),

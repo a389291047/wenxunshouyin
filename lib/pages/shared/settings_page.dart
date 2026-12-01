@@ -1422,8 +1422,8 @@ class _SettingsPageState extends State<SettingsPage> {
         ]),
       ),
       const SizedBox(height: 8),
-      // 清空购物车需权限码（v3.3.192）
-      const _ClearPinRow(),
+      // 清空购物车前弹窗确认（v3.3.292c：由权限码改为弹窗确认，默认开）
+      const _ClearConfirmRow(),
       const SizedBox(height: 8),
       // 单个商品改价需权限码（v3.3.205）
       const _PricePinRow(),
@@ -3372,15 +3372,15 @@ class _SettingsPageState extends State<SettingsPage> {
 
 /// 清空购物车二次确认设置（v3.3.192）
 /// 开关按设备保存；密码校验走云端员工权限密码（与退款/现金充值同一套），本机不存密码
-class _ClearPinRow extends StatefulWidget {
-  const _ClearPinRow();
+/// 清空购物车前弹窗确认（v3.3.292c）：默认开；权限码控制已取消，改为普通确认弹窗
+class _ClearConfirmRow extends StatefulWidget {
+  const _ClearConfirmRow();
   @override
-  State<_ClearPinRow> createState() => _ClearPinRowState();
+  State<_ClearConfirmRow> createState() => _ClearConfirmRowState();
 }
 
-class _ClearPinRowState extends State<_ClearPinRow> {
-  bool loading = true;
-  bool enabled = false;
+class _ClearConfirmRowState extends State<_ClearConfirmRow> {
+  bool enabled = true;
 
   @override
   void initState() {
@@ -3389,12 +3389,9 @@ class _ClearPinRowState extends State<_ClearPinRow> {
   }
 
   Future<void> _load() async {
-    final e = await ClearPin.enabled();
+    final e = await ClearPin.confirmEnabled();
     if (!mounted) return;
-    setState(() {
-      enabled = e;
-      loading = false;
-    });
+    setState(() => enabled = e);
   }
 
   @override
@@ -3404,11 +3401,11 @@ class _ClearPinRowState extends State<_ClearPinRow> {
       decoration: BoxDecoration(color: const Color(0xFFF7F8FA), borderRadius: BorderRadius.circular(10)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: const [
             SizedBox(height: 10),
-            Text('清空购物车需权限密码', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            Text('清空购物车前弹窗确认', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
             SizedBox(height: 3),
-            Text('开启后，零售收银界面点「清空」会弹出数字键盘，输入正确的员工权限密码才能清空购物车（防止误触把整单清掉）。',
+            Text('开启后，点「清空」先弹确认框，确认后才清空（防止误触把整单清掉）；关闭则点击立即清空。',
                 style: TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
             SizedBox(height: 10),
           ])),
@@ -3417,32 +3414,10 @@ class _ClearPinRowState extends State<_ClearPinRow> {
             activeColor: PosTheme.accent,
             onChanged: (v) async {
               setState(() => enabled = v);
-              await ClearPin.setEnabled(v);
+              await ClearPin.setConfirmEnabled(v);
             },
           ),
         ]),
-        if (enabled && !loading)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: PosTheme.line),
-              ),
-              child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Icon(Icons.info_outline, size: 16, color: PosTheme.accent),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '密码与「订单退款 / 现金充值」共用同一套：由商户在「设置 → 权限密码」中为每位收银员分配 6 位数字，收银员本人不可修改，也不保存在本机。未分配密码的收银员无法清空购物车。',
-                    style: TextStyle(fontSize: 11.5, height: 1.5, color: PosTheme.textSub),
-                  ),
-                ),
-              ]),
-            ),
-          ),
       ]),
     );
   }

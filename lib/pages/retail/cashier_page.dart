@@ -15,6 +15,7 @@ import '../../core/layout_prefs.dart';
 import '../../core/pay_methods.dart';
 import '../../core/print_prefs.dart';
 import '../../core/scale.dart';
+import '../../ui/clear_confirm.dart';
 import '../../ui/coupon_dialog.dart';
 import '../../core/search_focus.dart';
 import '../../core/session.dart';
@@ -753,17 +754,13 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     ));
   }
 
-  /// 清空购物车：若设置里开启「清空需权限码」，先弹数字键盘校验（v3.3.192）
+  /// 清空购物车：设置里开启「清空购物车前弹窗确认」（默认开）时先弹确认框（v3.3.292c，权限码控制已取消）
   Future<void> _clearCart() async {
     if (cart.isEmpty) return;
-    if (await ClearPin.enabled()) {
+    if (await ClearPin.confirmEnabled()) {
       if (!mounted) return;
-      final ok = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _ClearPinDialog(count: count, total: total),
-      );
-      if (ok != true || !mounted) return;
+      final ok = await showClearCartConfirm(context, count: count, total: total);
+      if (!ok || !mounted) return;
     }
     setState(() {
       cart.clear();
@@ -4453,153 +4450,6 @@ class _SuccessDialogState extends State<_SuccessDialog> {
   }
 }
 
-/// 清空购物车权限密码弹窗（v3.3.192）：数字键盘 + 输满 6 位自动云端校验
-/// 密码 = 云端员工权限密码（与退款 / 现金充值同一套），本机不保存
-class _ClearPinDialog extends StatefulWidget {
-  final int count;
-  final double total;
-  const _ClearPinDialog({required this.count, required this.total});
-  @override
-  State<_ClearPinDialog> createState() => _ClearPinDialogState();
-}
-
-class _ClearPinDialogState extends State<_ClearPinDialog> {
-  static const int codeLen = 6; // 6 位数字，与退款弹窗一致
-  String input = '';
-  String? err;
-  bool verifying = false;
-
-  Future<void> _press(String d) async {
-    if (verifying || input.length >= codeLen) return;
-    setState(() {
-      input += d;
-      err = null;
-    });
-    if (input.length < codeLen) return;
-    setState(() => verifying = true);
-    final r = await ClearPin.verify(input);
-    if (!mounted) return;
-    if (r.ok) {
-      Navigator.pop(context, true);
-    } else {
-      setState(() {
-        err = r.msg.isEmpty ? '权限密码错误，请重试' : r.msg;
-        input = '';
-        verifying = false;
-      });
-    }
-  }
-
-  void _back() {
-    if (input.isEmpty) return;
-    setState(() => input = input.substring(0, input.length - 1));
-  }
-
-  Widget _dot(bool filled) => Container(
-        width: 15,
-        height: 15,
-        margin: const EdgeInsets.symmetric(horizontal: 7),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: filled ? PosTheme.accent : const Color(0xFFF0F1F5),
-          border: Border.all(color: filled ? PosTheme.accent : const Color(0xFFD8DBE2)),
-        ),
-      );
-
-  Widget _key({String label = '', VoidCallback? onTap, Widget? child, Color? fg}) {
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.all(5),
-        child: Material(
-          color: const Color(0xFFF7F8FA),
-          borderRadius: BorderRadius.circular(12),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: onTap,
-            child: Container(
-              height: 54,
-              alignment: Alignment.center,
-              child: child ??
-                  Text(label,
-                      style: TextStyle(fontSize: 21, fontWeight: FontWeight.w600, color: fg ?? PosTheme.textMain)),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        width: 360,
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Row(children: [
-            const Icon(Icons.lock_outline, size: 20, color: PosTheme.accent),
-            const SizedBox(width: 8),
-            const Text('输入权限密码', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-            const Spacer(),
-            InkWell(
-              onTap: () => Navigator.pop(context, false),
-              borderRadius: BorderRadius.circular(16),
-              child: const SizedBox(width: 32, height: 32, child: Icon(Icons.close, size: 20, color: PosTheme.textHint)),
-            ),
-          ]),
-          const SizedBox(height: 2),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text('清空将移除 ${widget.count} 件商品（¥${Fmt.money(widget.total)}），请输入 6 位权限密码确认。',
-                style: const TextStyle(fontSize: 12.5, color: PosTheme.textSub)),
-          ),
-          const SizedBox(height: 16),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            for (var i = 0; i < codeLen; i++) _dot(i < input.length),
-          ]),
-          SizedBox(
-            height: 34,
-            child: Center(
-              child: Text(err ?? (verifying ? '校验中…' : ''),
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  style: TextStyle(fontSize: 12.5, color: verifying ? PosTheme.textHint : PosTheme.red)),
-            ),
-          ),
-          Row(children: [
-            _key(label: '1', onTap: () => _press('1')),
-            _key(label: '2', onTap: () => _press('2')),
-            _key(label: '3', onTap: () => _press('3')),
-          ]),
-          Row(children: [
-            _key(label: '4', onTap: () => _press('4')),
-            _key(label: '5', onTap: () => _press('5')),
-            _key(label: '6', onTap: () => _press('6')),
-          ]),
-          Row(children: [
-            _key(label: '7', onTap: () => _press('7')),
-            _key(label: '8', onTap: () => _press('8')),
-            _key(label: '9', onTap: () => _press('9')),
-          ]),
-          Row(children: [
-            _key(
-              label: '取消',
-              fg: PosTheme.textSub,
-              onTap: () => Navigator.pop(context, false),
-            ),
-            _key(label: '0', onTap: () => _press('0')),
-            _key(
-              child: const Icon(Icons.backspace_outlined, size: 21, color: PosTheme.textSub),
-              onTap: _back,
-            ),
-          ]),
-        ]),
-      ),
-    );
-  }
-}
 
 /// 挂单列表弹窗（v3.3.191）：恢复 / 删除
 class _HoldListDialog extends StatefulWidget {
