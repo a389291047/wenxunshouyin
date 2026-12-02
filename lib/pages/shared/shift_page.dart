@@ -47,12 +47,13 @@ class _ShiftPageState extends State<ShiftPage> {
   // 今日用券统计（v3.3.292g）
   int couponCount = 0;
   double couponTotal = 0;
-  // 分时营业额（v3.3.293d）：当天订单按小时累计（wx_order，客户端计算）
-  List<double> hourlyRevenue = List.filled(24, 0);
-  // 分时收款三口径（v3.3.293e）：店内收款折线图数据源
+  // 分时收款三口径（v3.3.293e）：店内收款折线图数据源（扫码/现金线含当天充值）
   List<double> hourlyScan = List.filled(24, 0);
   List<double> hourlyCash = List.filled(24, 0);
   List<double> hourlyVip = List.filled(24, 0);
+  // 当天充值分时合计（v3.3.293e，wx_vip_chongzhika 流水，未退款）
+  double flowScanRecharge = 0;
+  double flowCashRecharge = 0;
   // 备付金（v3.3.239）：放在钱箱的起始现金，本机可改，交班小票打印
   double pettyCash = 0;
   // 实点现金（v3.3.293d）：收银员钱箱实点输入，仅本机会话内，不落库
@@ -102,10 +103,15 @@ class _ShiftPageState extends State<ShiftPage> {
       var molC = 0;
       var wRateT = 0.0; var wRateC = 0;
       var wRepT = 0.0; var wRepC = 0;
-      final hourly = List<double>.filled(24, 0); // 分时营业额
+      // 当天充值合计（流水口径，未退款；v3.3.293e 折线图胶囊用）
+      var czFlowS = 0.0;
+      var czFlowC = 0.0;
       final hScan = List<double>.filled(24, 0);
       final hCash = List<double>.filled(24, 0);
       final hVip = List<double>.filled(24, 0);
+      // 当天充值分时（wx_vip_chongzhika 流水，未退款；并入扫码/现金线）
+      final czScanH = List<double>.filled(24, 0);
+      final czCashH = List<double>.filled(24, 0);
       final ro = <Map>[];
       try {
         final now = DateTime.now();
@@ -126,12 +132,11 @@ class _ShiftPageState extends State<ShiftPage> {
           for (final o in orders) {
             final ct = '${o['create_time'] ?? ''}';
             if (ct.startsWith(today)) {
-              // 分时营业额：当天订单按小时累计（v3.3.293d），并按支付方式拆分（v3.3.293e 折线图）
+              // 分时收款三口径：按小时累计并按支付方式拆分（v3.3.293e 折线图）
               if (ct.length >= 13) {
                 final hr = int.tryParse(ct.substring(11, 13));
                 if (hr != null && hr >= 0 && hr < 24) {
                   final amt = double.tryParse('${o['total'] ?? 0}') ?? 0;
-                  hourly[hr] += amt;
                   final pm = '${o['payment_method'] ?? ''}';
                   if (pm.contains('现金')) {
                     hCash[hr] += amt;
@@ -173,6 +178,33 @@ class _ShiftPageState extends State<ShiftPage> {
             addIfToday(o, '${o['update_time'] ?? o['create_time'] ?? ''}', 'refund_amount');
           }
         } catch (_) {}
+
+        // 来源3：当天会员充值分时（wx_vip_chongzhika 流水，未退款；并入扫码/现金线，v3.3.293e）
+        try {
+          final czl = await Api.chongzhikaList(Session.wenxunId);
+          for (final raw in czl) {
+            final r = Map<dynamic, dynamic>.from(raw as Map);
+            if (int.tryParse('${r['pay_status']}') == 2) continue; // 已退款不计
+            final pt = '${r['pay_time'] ?? ''}';
+            if (!pt.startsWith(today)) continue;
+            final amt = double.tryParse('${r['total']}') ?? 0;
+            if (amt <= 0) continue;
+            final hr = pt.length >= 13 ? int.tryParse(pt.substring(11, 13)) : null;
+            if ('${r['pay_type'] ?? ''}' == 'cash') {
+              czFlowC += amt;
+              if (hr != null && hr >= 0 && hr < 24) czCashH[hr] += amt;
+            } else {
+              czFlowS += amt;
+              if (hr != null && hr >= 0 && hr < 24) czScanH[hr] += amt;
+            }
+          }
+        } catch (_) {}
+
+        // 充值并入扫码/现金分时线（扫码合计/现金合计口径，v3.3.293e）
+        for (var h = 0; h < 24; h++) {
+          hScan[h] += czScanH[h];
+          hCash[h] += czCashH[h];
+        }
 
         // 退款按支付方式拆分（现金对账用：现金退款影响钱箱，扫码/会员退回原路）
         for (final o in ro) {
@@ -250,10 +282,11 @@ class _ShiftPageState extends State<ShiftPage> {
         wholeRateCount = wRateC;
         repriceTotal = wRepT;
         repriceCount = wRepC;
-        hourlyRevenue = hourly;
         hourlyScan = hScan;
         hourlyCash = hCash;
         hourlyVip = hVip;
+        flowScanRecharge = czFlowS;
+        flowCashRecharge = czFlowC;
         pettyCash = petty;
         cloudOn = cOn;
         usbOn = uOn;
@@ -409,17 +442,11 @@ class _ShiftPageState extends State<ShiftPage> {
                           const SizedBox(height: 16),
                           _payCard(),
                           const SizedBox(height: 16),
-                          if (czCount > 0) ...[
-                            _rechargeCard(),
-                            const SizedBox(height: 16),
-                          ],
                           if (Session.hangye == 2) ...[
                             _diningCard(),
                             const SizedBox(height: 16),
                           ],
                           _discountCard(),
-                          const SizedBox(height: 16),
-                          _hourlyCard(),
                         ]),
                       ),
                       const SizedBox(width: 16),
@@ -442,7 +469,8 @@ class _ShiftPageState extends State<ShiftPage> {
 
   // ---------- 总营业额头图（随主题配色，v3.3.293e） ----------
   Widget _hero() {
-    final total = double.tryParse('${stats['zongyingye']}') ?? 0;
+    // 总营业额含当天会员充值（现金+扫码，v3.3.293e）
+    final total = (double.tryParse('${stats['zongyingye']}') ?? 0) + czCash + czScan;
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -454,7 +482,7 @@ class _ShiftPageState extends State<ShiftPage> {
         border: Border.all(color: PosTheme.accent.withOpacity(0.16)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('本班次总营业额', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: PosTheme.textSub)),
+        const Text('本班次总营业额（含会员充值）', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: PosTheme.textSub)),
         const SizedBox(height: 10),
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Padding(
@@ -493,9 +521,9 @@ class _ShiftPageState extends State<ShiftPage> {
     );
   }
 
-  // ---------- 店内收款（三口径分时折线图，v3.3.293e） ----------
+  // ---------- 店内收款（三口径分时折线图，扫码/现金线含当天充值，v3.3.293e） ----------
   Widget _payCard() {
-    final sum = xianjin + saoma + vip;
+    final sum = xianjin + saoma + vip + flowScanRecharge + flowCashRecharge;
     final hasData = hourlyScan.any((v) => v > 0.004) ||
         hourlyCash.any((v) => v > 0.004) ||
         hourlyVip.any((v) => v > 0.004);
@@ -505,15 +533,15 @@ class _ShiftPageState extends State<ShiftPage> {
         Row(children: [
           const Text('店内收款', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
           const SizedBox(width: 6),
-          const Text('分时', style: TextStyle(fontSize: 11, color: PosTheme.textHint)),
+          const Text('分时 · 扫码/现金含充值', style: TextStyle(fontSize: 11, color: PosTheme.textHint)),
           const Spacer(),
           Text('合计 ¥${Fmt.money(sum)}', style: const TextStyle(fontSize: 13, color: PosTheme.textSub)),
         ]),
         const SizedBox(height: 12),
         Row(children: [
-          Expanded(child: _payTotalDot(PosTheme.green, '扫码收款', saoma)),
+          Expanded(child: _payTotalDot(PosTheme.green, '扫码合计（收款+充值）', saoma + flowScanRecharge)),
           const SizedBox(width: 8),
-          Expanded(child: _payTotalDot(PosTheme.amber, '现金收款', xianjin)),
+          Expanded(child: _payTotalDot(PosTheme.amber, '现金合计（收款+充值）', xianjin + flowCashRecharge)),
           const SizedBox(width: 8),
           Expanded(child: _payTotalDot(PosTheme.blue, '会员消费', vip)),
         ]),
@@ -545,25 +573,6 @@ class _ShiftPageState extends State<ShiftPage> {
         Flexible(child: Text(label, style: const TextStyle(fontSize: 11.5, color: PosTheme.textSub), maxLines: 1, overflow: TextOverflow.ellipsis)),
         const Spacer(),
         Text('¥${Fmt.money(amount)}', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: c), maxLines: 1, overflow: TextOverflow.ellipsis),
-      ]),
-    );
-  }
-
-  // ---------- 会员充值 ----------
-  Widget _rechargeCard() {
-    return AppCard(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          const Text('会员充值', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-          const SizedBox(width: 8),
-          Text('$czCount 笔', style: const TextStyle(fontSize: 12, color: PosTheme.textHint)),
-          const Spacer(),
-          Text('合计 ¥${Fmt.money(czCash + czScan)}', style: const TextStyle(fontSize: 13, color: PosTheme.textSub)),
-        ]),
-        const SizedBox(height: 4),
-        _kvRow(Icons.payments_outlined, PosTheme.amber, '现金充值', '¥${Fmt.money(czCash)}'),
-        _kvRow(Icons.qr_code_2_rounded, PosTheme.green, '扫码充值', '¥${Fmt.money(czScan)}'),
       ]),
     );
   }
@@ -642,60 +651,6 @@ class _ShiftPageState extends State<ShiftPage> {
       const SizedBox(height: 4),
       Text(sub, style: const TextStyle(fontSize: 11, color: PosTheme.textHint)),
     ]);
-  }
-
-  // ---------- 分时营业额 ----------
-  Widget _hourlyCard() {
-    final total = double.tryParse('${stats['zongyingye']}') ?? 0;
-    final entries = <MapEntry<int, double>>[];
-    for (var h = 0; h < 24; h++) {
-      if (hourlyRevenue[h] > 0.004) entries.add(MapEntry(h, hourlyRevenue[h]));
-    }
-    final maxV = entries.isEmpty ? 0.0 : entries.map((e) => e.value).reduce((a, b) => a > b ? a : b);
-    return AppCard(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          const Text('分时营业额', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-          const Spacer(),
-          Text('合计 ¥${Fmt.money(total)}', style: const TextStyle(fontSize: 12, color: PosTheme.textHint)),
-        ]),
-        const SizedBox(height: 18),
-        if (entries.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 20),
-            child: Text('今天暂无营业数据', style: TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
-          )
-        else
-          SizedBox(
-            height: 172,
-            child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              for (final e in entries)
-                Expanded(child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text(Fmt.money(e.value),
-                        style: TextStyle(fontSize: 9, color: e.value == maxV ? PosTheme.accent : PosTheme.textHint, fontWeight: e.value == maxV ? FontWeight.w700 : FontWeight.w400),
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
-                    const SizedBox(height: 4),
-                    Container(
-                      height: 18 + (e.value / maxV) * 100,
-                      decoration: BoxDecoration(
-                        gradient: e.value == maxV
-                            ? const LinearGradient(colors: [Color(0xFF2FBF9F), Color(0xFF0E7C6B)], begin: Alignment.topCenter, end: Alignment.bottomCenter)
-                            : null,
-                        color: e.value == maxV ? null : const Color(0xFFCFE3DD),
-                        borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text('${e.key}时', style: const TextStyle(fontSize: 10, color: PosTheme.textHint)),
-                  ]),
-                )),
-            ]),
-          ),
-      ]),
-    );
   }
 
   // ---------- 右栏：现金对账 ----------
