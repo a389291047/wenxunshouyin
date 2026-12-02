@@ -51,7 +51,10 @@ class _RetailOrdersPageState extends State<RetailOrdersPage> {
         if (!mounted) return;
         setState(() { czAll = r; loading = false; });
       } else {
-        final r = await Api.ordersAll(Session.wenxunId);
+        // v3.3.293f：按时间档请求日期范围，不再全量拉单（大商户后端内存打爆）
+        final eff = canSeeAll ? timeTab : 0;
+        final (s, e) = _timeRange(eff);
+        final r = await Api.ordersRange(Session.wenxunId, start: s, end: e);
         if (!mounted) return;
         setState(() { all = r; loading = false; });
       }
@@ -64,6 +67,25 @@ class _RetailOrdersPageState extends State<RetailOrdersPage> {
 
   static String _day(DateTime t) =>
       '${t.year.toString().padLeft(4, '0')}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+
+  /// 当前时间档对应的下单日期范围（YYYY-MM-DD 含首尾；后端按 create_time 过滤，v3.3.293f）
+  (String, String) _timeRange(int eff) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    switch (eff) {
+      case 1: // 昨天
+        final d = today.subtract(const Duration(days: 1));
+        return (_day(d), _day(d));
+      case 2: // 本周（本周一 ~ 今天）
+        final mon = today.subtract(Duration(days: now.weekday - 1));
+        return (_day(mon), _day(now));
+      case 3: // 上周（上一个自然周 周一 ~ 周日）
+        final mon = today.subtract(Duration(days: now.weekday - 1));
+        return (_day(mon.subtract(const Duration(days: 7))), _day(mon.subtract(const Duration(days: 1))));
+      default: // 今天
+        return (_day(now), _day(now));
+    }
+  }
 
   List get filtered {
     if (tab == 2) return czFiltered;
@@ -183,7 +205,8 @@ class _RetailOrdersPageState extends State<RetailOrdersPage> {
 
   void _switchFilter(void Function() fn) {
     setState(fn);
-    setState(_ensureSelected);
+    // v3.3.293f：时间档变化后数据按日期范围重新请求
+    _load();
   }
 
   @override

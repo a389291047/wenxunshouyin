@@ -99,10 +99,12 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
         });
         _ensureDiningSelected();
       } else {
-        final all = await Api.ordersAll(Session.wenxunId);
+        // v3.3.293f：按时间档请求日期范围，不再全量拉单（大商户后端内存打爆）
+        final (s, e) = _xcxTimeRange(xcxTimeTab);
+        final r = await Api.ordersRange(Session.wenxunId, start: s, end: e);
         if (!mounted) return;
         setState(() {
-          xcxAll = all.where((o) => '${o['order_from']}' == '1').toList();
+          xcxAll = r.where((o) => '${o['order_from']}' == '1').toList();
           loading = false;
         });
         _ensureXcxSelected();
@@ -949,6 +951,25 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
   static String _day(DateTime t) =>
       '${t.year.toString().padLeft(4, '0')}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
 
+  /// 小程序单时间档对应的下单日期范围（YYYY-MM-DD 含首尾；v3.3.293f 按范围请求不再全量拉单）
+  (String, String) _xcxTimeRange(int eff) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    switch (eff) {
+      case 1: // 昨天
+        final d = today.subtract(const Duration(days: 1));
+        return (_day(d), _day(d));
+      case 2: // 本周（本周一 ~ 今天）
+        final mon = today.subtract(Duration(days: now.weekday - 1));
+        return (_day(mon), _day(now));
+      case 3: // 上周（上一个自然周 周一 ~ 周日）
+        final mon = today.subtract(Duration(days: now.weekday - 1));
+        return (_day(mon.subtract(const Duration(days: 7))), _day(mon.subtract(const Duration(days: 1))));
+      default: // 今天
+        return (_day(now), _day(now));
+    }
+  }
+
   List get xcxFiltered {
     Iterable l = xcxAll;
     final now = DateTime.now();
@@ -997,7 +1018,8 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
 
   void _switchXcx(void Function() fn) {
     setState(fn);
-    setState(_ensureXcxSelected);
+    // v3.3.293f：时间档变化后按日期范围重新请求
+    _load();
   }
 
   Widget _xcxBody() {

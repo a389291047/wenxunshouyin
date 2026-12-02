@@ -92,6 +92,9 @@ class _ShiftPageState extends State<ShiftPage> {
     super.dispose();
   }
 
+  static String _day(DateTime t) =>
+      '${t.year.toString().padLeft(4, '0')}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+
   Future<void> _load() async {
     setState(() { loading = true; error = null; });
     try {
@@ -129,7 +132,10 @@ class _ShiftPageState extends State<ShiftPage> {
 
         // 来源1：小程序订单退款 + 抹零/整单折扣/分时营业额
         try {
-          final orders = await Api.ordersAll(Session.wenxunId);
+          // v3.3.293f：拉近 8 天（覆盖现金/会员 7 天退款窗口，退款按 refund_time 归当天），
+          // 不再全量拉单；统计口径不变（分时/抹零/折扣仍按 create_time==今天 过滤）
+          final s8 = _day(DateTime(now.year, now.month, now.day).subtract(const Duration(days: 8)));
+          final orders = await Api.ordersRange(Session.wenxunId, start: s8, end: today);
           for (final o in orders) {
             final ct = '${o['create_time'] ?? ''}';
             if (ct.startsWith(today)) {

@@ -418,6 +418,18 @@ class Api {
     return (r['dingdan'] ?? []) as List;
   }
 
+  /// 收银端订单列表 · 按下单日期范围（v3.3.293f：大商户全量拉单会把后端内存打爆，改按时间档请求）
+  /// start/end 传 YYYY-MM-DD（含当天，后端按 create_time 过滤）；需后端 tp8-order-mem-1202v2，
+  /// 旧后端不识别 start/end 时返回全量，前端本地时间过滤兜底，行为一致
+  static Future<List> ordersRange(int wenxunId, {required String start, required String end}) async {
+    final r = await post('/shouyin/order/dingdanshouyinyuan', {
+      'wenxun_id': wenxunId,
+      'start': start,
+      'end': end,
+    });
+    return (r['dingdan'] ?? []) as List;
+  }
+
   /// 订单退款（支持部分退款）：需退款密码（收银员级，默认本人手机号后6位）
   /// amount 传 0/null = 整单退
   static Future<Map<String, dynamic>> orderRefund({

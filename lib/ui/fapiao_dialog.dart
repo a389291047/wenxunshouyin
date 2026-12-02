@@ -85,8 +85,10 @@ class _FapiaoDialogState extends State<FapiaoDialog> {
     setState(() => loading = true);
     try {
       final r = await Api.fapiaoConfig(Session.wenxunId);
-      cfg = (r['config'] ?? {}) as Map;
+      // v3.3.293f：service_ready 先赋值；后端空配置返回 JSON 数组 []，as Map 会炸，需兼容
       serviceReady = r['service_ready'] == true;
+      final c = r['config'];
+      cfg = c is Map ? Map<String, dynamic>.from(c) : <String, dynamic>{};
       taxNoCtl.text = '${cfg['taxpayer_num'] ?? ''}';
       entNameCtl.text = '${cfg['enterprise_name'] ?? ''}';
       itemNameCtl.text = '${cfg['item_name'] ?? ''}';
