@@ -981,11 +981,14 @@ class Api {
   }
 
   /// 今日用券统计（v3.3.292g）：交班页/交班小票显示当日优惠券使用张数与优惠金额；
-  /// 后端 /shouyin/coupon/useLog（1202v1 补丁 v2 端点，旧版后端报 404/500 时按 0 处理）
+  /// 后端 /shouyin/coupon/useLog（1202 补丁端点，旧版后端报 404/500 时按 0 处理）。
+  /// v3.3.293f 修复：Coupon 控制器 ok() 把 count/amount 合并在根层级（无 data 包裹），
+  /// 原来只读 r['data'] 导致永远解析出 0
   static Future<Map<String, dynamic>> couponToday(int wenxunId) async {
     final r = await post('/shouyin/coupon/useLog', {'wenxun_id': wenxunId});
     if ('${r['code']}' != '200') throw ApiError('${r['msg'] ?? '统计失败'}');
-    final d = Map<String, dynamic>.from(r['data'] as Map? ?? {});
+    final src = r['data'] is Map ? r['data'] : r;
+    final d = Map<String, dynamic>.from(src as Map);
     return {'count': int.tryParse('${d['count'] ?? 0}') ?? 0, 'amount': double.tryParse('${d['amount'] ?? 0}') ?? 0};
   }
 
@@ -1056,6 +1059,13 @@ class Api {
 
   static Future<Map<String, dynamic>> shiftStats(int renyuanId) async {
     return post('/shouyin/jiaoban/jintian', {'renyuan_id': renyuanId});
+  }
+
+  /// 交班数据落库（v3.3.293f）：打印交班单前提交本页统计，后端存 wx_shift_record；
+  /// 需后端补丁 tp8-shift-1202v1（app/shouyin/controller/Shift.php）
+  static Future<void> shiftSave(Map<String, dynamic> data) async {
+    final r = await post('/shouyin/shift/save', data);
+    if ('${r['code']}' != '200') throw ApiError('${r['msg'] ?? '保存失败'}');
   }
 
   static Future<List> printers(int wenxunId) async {

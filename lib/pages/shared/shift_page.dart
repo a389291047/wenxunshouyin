@@ -13,10 +13,11 @@ import '../../core/usb_printer.dart';
 import '../../ui/cart_line_dialog.dart';
 import '../../ui/widgets.dart';
 
-/// 交班页（零售/餐饮共用，v3.3.293e 对账仪表盘版式）：
-/// 左栏 = 总营业额头图（随主题配色，扫码/现金/会员收款+现金/扫码充值五块） + 店内收款三列
-///   + 会员充值 + 优惠与调整（退款只显示笔数+总额） + 分时营业额
-/// 右栏 = 现金对账（备付金/应有现金/实点现金差异联动） + 交班信息 + 交班单打印
+/// 交班页（零售/餐饮共用，v3.3.293f 对账仪表盘版式）：
+/// 左栏 = 总营业额头图（随主题配色，扫码/现金/会员三块） + 店内收款五线折线图（收款/充值/会员，
+///   点击图例切换显隐） + 优惠与退款（抹零+退款） + 餐饮构成（餐饮版）
+/// 右栏 = 现金对账（开班备付金/现金收支/钱箱金额） + 交班信息 + 交班单打印
+/// 点击打印交班单时自动把本页统计数据提交云端 wx_shift_record 落库（v3.3.293f）
 class ShiftPage extends StatefulWidget {
   const ShiftPage({super.key});
   @override
@@ -47,18 +48,19 @@ class _ShiftPageState extends State<ShiftPage> {
   // 今日用券统计（v3.3.292g）
   int couponCount = 0;
   double couponTotal = 0;
-  // 分时收款三口径（v3.3.293e）：店内收款折线图数据源（扫码/现金线含当天充值）
+  // 分时收款五口径（v3.3.293f）：店内收款折线图（收款与充值拆为独立线）
   List<double> hourlyScan = List.filled(24, 0);
   List<double> hourlyCash = List.filled(24, 0);
   List<double> hourlyVip = List.filled(24, 0);
+  List<double> hourlyCzScan = List.filled(24, 0);
+  List<double> hourlyCzCash = List.filled(24, 0);
+  // 用户点击图例隐藏的线（存系列名）
+  final Set<String> hiddenPayLines = {};
   // 当天充值分时合计（v3.3.293e，wx_vip_chongzhika 流水，未退款）
   double flowScanRecharge = 0;
   double flowCashRecharge = 0;
   // 备付金（v3.3.239）：放在钱箱的起始现金，本机可改，交班小票打印
   double pettyCash = 0;
-  // 实点现金（v3.3.293d）：收银员钱箱实点输入，仅本机会话内，不落库
-  final TextEditingController _countedCtrl = TextEditingController();
-  double? countedCash;
 
   /// 备付金存储 key（按商户隔离，本机独立——钱箱实物在哪台机器就记在哪台）
   String get _pettyKey => 'shift_petty_cash_${Session.wenxunId}';
@@ -87,7 +89,6 @@ class _ShiftPageState extends State<ShiftPage> {
 
   @override
   void dispose() {
-    _countedCtrl.dispose();
     super.dispose();
   }
 
@@ -109,7 +110,7 @@ class _ShiftPageState extends State<ShiftPage> {
       final hScan = List<double>.filled(24, 0);
       final hCash = List<double>.filled(24, 0);
       final hVip = List<double>.filled(24, 0);
-      // 当天充值分时（wx_vip_chongzhika 流水，未退款；并入扫码/现金线）
+      // 当天充值分时（wx_vip_chongzhika 流水，未退款；独立充值线）
       final czScanH = List<double>.filled(24, 0);
       final czCashH = List<double>.filled(24, 0);
       final ro = <Map>[];
@@ -179,7 +180,7 @@ class _ShiftPageState extends State<ShiftPage> {
           }
         } catch (_) {}
 
-        // 来源3：当天会员充值分时（wx_vip_chongzhika 流水，未退款；并入扫码/现金线，v3.3.293e）
+        // 来源3：当天会员充值分时（wx_vip_chongzhika 流水，未退款；独立充值线，v3.3.293f）
         try {
           final czl = await Api.chongzhikaList(Session.wenxunId);
           for (final raw in czl) {
@@ -199,12 +200,6 @@ class _ShiftPageState extends State<ShiftPage> {
             }
           }
         } catch (_) {}
-
-        // 充值并入扫码/现金分时线（扫码合计/现金合计口径，v3.3.293e）
-        for (var h = 0; h < 24; h++) {
-          hScan[h] += czScanH[h];
-          hCash[h] += czCashH[h];
-        }
 
         // 退款按支付方式拆分（现金对账用：现金退款影响钱箱，扫码/会员退回原路）
         for (final o in ro) {
@@ -285,6 +280,8 @@ class _ShiftPageState extends State<ShiftPage> {
         hourlyScan = hScan;
         hourlyCash = hCash;
         hourlyVip = hVip;
+        hourlyCzScan = czScanH;
+        hourlyCzCash = czCashH;
         flowScanRecharge = czFlowS;
         flowCashRecharge = czFlowC;
         pettyCash = petty;
@@ -343,12 +340,62 @@ class _ShiftPageState extends State<ShiftPage> {
     if (mounted) toast(context, '备付金已保存');
   }
 
+  /// 交班数据落库（v3.3.293f）：打印交班单前把本页统计数据提交云端 wx_shift_record；
+  /// 保存失败则中止打印（数据完整性优先）
+  Future<bool> _saveShiftRecord() async {
+    try {
+      await Api.shiftSave({
+        'wenxun_id': Session.wenxunId,
+        'staff_id': Session.staffId,
+        'staff_name': Session.staffName,
+        'role_name': Session.roleName,
+        'shop_name': Session.shopName,
+        'shift_start': Session.shiftStart,
+        'zongyingye': (double.tryParse('${stats['zongyingye']}') ?? 0) + czCash + czScan,
+        'bishu': stats['bishu'] ?? 0,
+        'saoma': saoma,
+        'xianjin': xianjin,
+        'vip': vip,
+        'cz_count': czCount,
+        'cz_cash': czCash,
+        'cz_scan': czScan,
+        'refund_amount': refundAmount,
+        'refund_count': refundCount,
+        'refund_cash': refundCashAmt,
+        'coupon_count': couponCount,
+        'coupon_total': couponTotal,
+        'mollen_total': mollenTotal,
+        'mollen_count': mollenCount,
+        'whole_rate_total': wholeRateTotal,
+        'whole_rate_count': wholeRateCount,
+        'reprice_total': repriceTotal,
+        'reprice_count': repriceCount,
+        'gz_unsettled': gzUnsettled,
+        'gz_unsettled_count': gzUnsettledCount,
+        'gz_settled': gzSettled,
+        'gz_settled_count': gzSettledCount,
+        'petty_cash': pettyCash,
+        'drawer_cash': drawerCash,
+        'counted_cash': 0,
+        'cash_diff': 0,
+      });
+      return true;
+    } on ApiError catch (e) {
+      if (mounted) toast(context, '交班数据保存失败：${e.message}', error: true);
+      return false;
+    } catch (e) {
+      if (mounted) toast(context, '交班数据保存失败：$e', error: true);
+      return false;
+    }
+  }
+
   /// 云打印交班单
   Future<void> _cloudPrintShift() async {
     if (!await PrintPrefs.on('shift')) {
       toast(context, '交班单打印已关闭（设置 → 小票打印设置）');
       return;
     }
+    if (!await _saveShiftRecord()) return;
     loadingDialog(context, '发送交班单到云打印机…');
     try {
       await CloudPrinter.printCloud(_shiftTicket);
@@ -370,6 +417,7 @@ class _ShiftPageState extends State<ShiftPage> {
       toast(context, '交班单打印已关闭（设置 → 小票打印设置）');
       return;
     }
+    if (!await _saveShiftRecord()) return;
     if (UsbPrinter.supported && await UsbPrinter.enabled()) {
       final p = await UsbPrinter.selectedPrinter();
       if (p == null) {
@@ -482,7 +530,7 @@ class _ShiftPageState extends State<ShiftPage> {
         border: Border.all(color: PosTheme.accent.withOpacity(0.16)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('本班次总营业额（含会员充值）', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: PosTheme.textSub)),
+        const Text('本班次总营业额', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: PosTheme.textSub)),
         const SizedBox(height: 10),
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Padding(
@@ -521,40 +569,42 @@ class _ShiftPageState extends State<ShiftPage> {
     );
   }
 
-  // ---------- 店内收款（三口径分时折线图，扫码/现金线含当天充值，v3.3.293e） ----------
+  // ---------- 店内收款（五口径分时折线图：收款/充值/会员，v3.3.293f） ----------
   Widget _payCard() {
-    final sum = xianjin + saoma + vip + flowScanRecharge + flowCashRecharge;
-    final hasData = hourlyScan.any((v) => v > 0.004) ||
-        hourlyCash.any((v) => v > 0.004) ||
-        hourlyVip.any((v) => v > 0.004);
+    // 五条线定义：无数据（全天为 0）的线不显示；点击图例切换显隐
+    final lines = <_PaySeries>[
+      _PaySeries('扫码收款', const Color(0xFF16A34A), hourlyScan),
+      _PaySeries('扫码充值', const Color(0xFF2563EB), hourlyCzScan),
+      _PaySeries('现金收款', const Color(0xFFF59E0B), hourlyCash),
+      _PaySeries('现金充值', const Color(0xFFEC4899), hourlyCzCash),
+      _PaySeries('会员消费', const Color(0xFF7C5CE0), hourlyVip),
+    ];
+    final shown = lines.where((s) => !hiddenPayLines.contains(s.label) && s.hasData).toList();
+    // 合计只统计当前显示的线（隐藏/无数据的不计，v3.3.293f）
+    final sum = shown.fold<double>(0, (a, s) => a + s.values.fold<double>(0, (b, v) => b + v));
     return AppCard(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           const Text('店内收款', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
           const SizedBox(width: 6),
-          const Text('分时 · 扫码/现金含充值', style: TextStyle(fontSize: 11, color: PosTheme.textHint)),
+          const Text('点击下方图例可隐藏 / 显示折线', style: TextStyle(fontSize: 11, color: PosTheme.textHint)),
           const Spacer(),
           Text('合计 ¥${Fmt.money(sum)}', style: const TextStyle(fontSize: 13, color: PosTheme.textSub)),
         ]),
         const SizedBox(height: 12),
         Row(children: [
-          Expanded(child: _payTotalDot(PosTheme.green, '扫码合计（收款+充值）', saoma + flowScanRecharge)),
-          const SizedBox(width: 8),
-          Expanded(child: _payTotalDot(PosTheme.amber, '现金合计（收款+充值）', xianjin + flowCashRecharge)),
-          const SizedBox(width: 8),
-          Expanded(child: _payTotalDot(PosTheme.blue, '会员消费', vip)),
+          for (var i = 0; i < lines.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Expanded(child: _payLegendChip(lines[i])),
+          ],
         ]),
         const SizedBox(height: 14),
         SizedBox(
           height: 190,
-          child: hasData
+          child: shown.isNotEmpty
               ? CustomPaint(
-                  painter: _PayLineChart([
-                    _PaySeries('扫码收款', PosTheme.green, hourlyScan),
-                    _PaySeries('现金收款', PosTheme.amber, hourlyCash),
-                    _PaySeries('会员消费', PosTheme.blue, hourlyVip),
-                  ]),
+                  painter: _PayLineChart(shown),
                   size: Size.infinite,
                 )
               : const Center(child: Text('今天暂无收款数据', style: TextStyle(fontSize: 12.5, color: PosTheme.textHint))),
@@ -563,17 +613,39 @@ class _ShiftPageState extends State<ShiftPage> {
     );
   }
 
-  Widget _payTotalDot(Color c, String label, double amount) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: BoxDecoration(color: PosTheme.bg, borderRadius: BorderRadius.circular(10)),
-      child: Row(children: [
-        Container(width: 8, height: 8, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
-        const SizedBox(width: 7),
-        Flexible(child: Text(label, style: const TextStyle(fontSize: 11.5, color: PosTheme.textSub), maxLines: 1, overflow: TextOverflow.ellipsis)),
-        const Spacer(),
-        Text('¥${Fmt.money(amount)}', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: c), maxLines: 1, overflow: TextOverflow.ellipsis),
-      ]),
+  /// 折线图例胶囊：显示合计金额，点击切换该线显隐；该线全天无数据时不显示
+  Widget _payLegendChip(_PaySeries s) {
+    if (!s.hasData) return const SizedBox.shrink();
+    final off = hiddenPayLines.contains(s.label);
+    final total = s.values.fold<double>(0, (a, b) => a + b);
+    return InkWell(
+      onTap: () => setState(() {
+        off ? hiddenPayLines.remove(s.label) : hiddenPayLines.add(s.label);
+      }),
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: off ? Colors.transparent : PosTheme.bg,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: off ? PosTheme.line : Colors.transparent),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(width: 8, height: 8, decoration: BoxDecoration(
+              color: off ? PosTheme.line : s.color, shape: BoxShape.circle)),
+            const SizedBox(width: 6),
+            Expanded(child: Text(s.label, style: TextStyle(
+              fontSize: 11, color: off ? PosTheme.textHint : PosTheme.textSub),
+              maxLines: 1, overflow: TextOverflow.ellipsis)),
+          ]),
+          const SizedBox(height: 4),
+          Text('¥${Fmt.money(total)}', style: TextStyle(
+            fontSize: 13, fontWeight: FontWeight.w800,
+            color: off ? PosTheme.textHint : s.color),
+            maxLines: 1, overflow: TextOverflow.ellipsis),
+        ]),
+      ),
     );
   }
 
@@ -613,22 +685,23 @@ class _ShiftPageState extends State<ShiftPage> {
     );
   }
 
-  // ---------- 优惠与调整 ----------
+  // ---------- 优惠与退款（v3.3.293f：优惠券/抹零/整单折扣/整单改价/退款 全列展示） ----------
   Widget _discountCard() {
     return AppCard(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          const Text('优惠与调整', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          const Text('优惠与退款', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
           const Spacer(),
-          Text('优惠合计 −¥${Fmt.money(couponTotal + mollenTotal + wholeRateTotal + repriceTotal)}',
+          Text('退款 −¥${Fmt.money(refundAmount)}（$refundCount 笔）',
               style: const TextStyle(fontSize: 12, color: PosTheme.textHint)),
         ]),
         const SizedBox(height: 14),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: _adjCol(Icons.confirmation_number_outlined, const Color(0xFFF97316), '优惠券', couponTotal, '$couponCount 张')),
           Expanded(child: _adjCol(Icons.savings_outlined, PosTheme.green, '抹零', mollenTotal, '$mollenCount 笔')),
-          Expanded(child: _adjCol(Icons.percent, const Color(0xFFE5484D), '整单优惠', wholeRateTotal + repriceTotal, '${wholeRateCount + repriceCount} 笔')),
+          Expanded(child: _adjCol(Icons.percent, const Color(0xFFE5484D), '整单折扣', wholeRateTotal, '$wholeRateCount 笔')),
+          Expanded(child: _adjCol(Icons.edit_outlined, const Color(0xFFA9660A), '整单改价', repriceTotal, '$repriceCount 笔')),
           Expanded(child: _adjCol(Icons.assignment_return_outlined, PosTheme.red, '退款', refundAmount, '$refundCount 笔')),
         ]),
       ]),
@@ -653,31 +726,12 @@ class _ShiftPageState extends State<ShiftPage> {
     ]);
   }
 
-  // ---------- 右栏：现金对账 ----------
+  // ---------- 右栏：现金对账（v3.3.293f：移除实点现金/差异，只显示钱箱金额 = 备用金+现金收支） ----------
   Widget _cashCard() {
-    final diff = countedCash == null ? null : countedCash! - drawerCash;
-    final hasDiff = diff != null && diff.abs() > 0.004;
-    final over = hasDiff && diff > 0;
-    final short = hasDiff && diff < 0;
-    final pillColor = diff == null ? PosTheme.textHint : (short ? PosTheme.red : (over ? const Color(0xFFA9660A) : PosTheme.green));
-    final pillBg = diff == null ? PosTheme.bg : (short ? const Color(0xFFFBEDEF) : (over ? const Color(0xFFFCF2E2) : const Color(0xFFE6F3F0)));
-    final pillLabel = diff == null ? '待实点' : (short ? '短款' : (over ? '长款' : '无差异'));
     return AppCard(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          const Text('现金对账', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-          const Spacer(),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(color: pillBg, borderRadius: BorderRadius.circular(20)),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(diff == null ? Icons.info_outline : (hasDiff ? Icons.error_outline : Icons.check_circle), size: 13, color: pillColor),
-              const SizedBox(width: 5),
-              Text(pillLabel, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: pillColor)),
-            ]),
-          ),
-        ]),
+        const Text('现金对账', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
         const SizedBox(height: 12),
         // 备付金（点击修改）
         InkWell(
@@ -720,52 +774,13 @@ class _ShiftPageState extends State<ShiftPage> {
         Container(height: 1, color: PosTheme.line),
         const SizedBox(height: 12),
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          const Text('应有现金', style: TextStyle(fontSize: 12.5, color: PosTheme.textSub)),
+          const Text('钱箱金额', style: TextStyle(fontSize: 12.5, color: PosTheme.textSub)),
           const Spacer(),
           Text('¥${Fmt.money(drawerCash)}', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: PosTheme.amber)),
         ]),
-        const SizedBox(height: 14),
-        const Text('实点现金', style: TextStyle(fontSize: 12, color: PosTheme.textHint)),
         const SizedBox(height: 6),
-        TextField(
-          controller: _countedCtrl,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-          decoration: InputDecoration(
-            hintText: '清点钱箱后输入',
-            hintStyle: const TextStyle(fontSize: 13, color: PosTheme.textHint, fontWeight: FontWeight.w400),
-            prefixText: '¥ ',
-            prefixStyle: const TextStyle(fontSize: 14, color: PosTheme.textHint),
-            filled: true,
-            fillColor: PosTheme.bg,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: PosTheme.line)),
-            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: PosTheme.accent, width: 1.4)),
-          ),
-          onChanged: (v) => setState(() => countedCash = double.tryParse(v)),
-        ),
-        const SizedBox(height: 12),
-        Row(children: [
-          const Text('差异', style: TextStyle(fontSize: 12.5, color: PosTheme.textSub)),
-          const Spacer(),
-          Text(
-            diff == null ? '—' : '${hasDiff ? (over ? '+' : '−') : ''}¥${Fmt.money(diff.abs())}',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: diff == null ? PosTheme.textHint : (short ? PosTheme.red : (over ? const Color(0xFFA9660A) : PosTheme.green)),
-            ),
-          ),
-        ]),
-        const SizedBox(height: 6),
-        Text(
-          diff == null
-              ? '输入钱箱实点金额，系统自动算差异'
-              : hasDiff
-                  ? (over ? '钱箱现金多于应有金额，请核对收款与找零记录' : '钱箱现金少于应有金额，请核对退款与找零记录')
-                  : '实点金额与应有现金一致，可直接交班',
-          style: const TextStyle(fontSize: 11, color: PosTheme.textHint, height: 1.5),
-        ),
+        const Text('钱箱金额 = 开班备付金 + 现金收款 + 现金充值 − 现金退款',
+            style: TextStyle(fontSize: 11, color: PosTheme.textHint, height: 1.5)),
       ]),
     );
   }
@@ -798,7 +813,7 @@ class _ShiftPageState extends State<ShiftPage> {
     );
   }
 
-  // ---------- 右栏：打印 ----------
+  // ---------- 右栏：打印（点击打印自动提交本页数据到云端，v3.3.293f） ----------
   Widget _printCard() {
     return AppCard(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
@@ -827,6 +842,9 @@ class _PaySeries {
   final Color color;
   final List<double> values; // 24 小时
   const _PaySeries(this.label, this.color, this.values);
+
+  /// 全天是否有数据（<=0.004 视为 0）
+  bool get hasData => values.any((v) => v > 0.004);
 }
 
 /// 店内收款三口径折线图（v3.3.293e）：CustomPainter 实现，无第三方图表依赖
