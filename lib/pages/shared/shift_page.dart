@@ -881,24 +881,15 @@ class _PayLineChart extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 统计有数据的小时范围与最大值
-    var start = 24, end = -1;
+    // 固定 0–23 全时段坐标轴（v3.3.293e：分时默认 24 小时）
+    const start = 0, end = 23;
     var maxV = 0.0;
     for (final s in series) {
       for (var h = 0; h < 24; h++) {
-        if (s.values[h] > 0.004) {
-          if (h < start) start = h;
-          if (h > end) end = h;
-        }
         if (s.values[h] > maxV) maxV = s.values[h];
       }
     }
-    if (end < start) return;
-    // 范围太小时左右各扩 1 小时，避免只剩一个点看不出趋势
-    if (end - start < 2) {
-      start = (start - 1).clamp(0, 23);
-      end = (end + 1).clamp(0, 23);
-    }
+    if (maxV <= 0) return;
     const left = 8.0, right = 8.0, top = 16.0, bottom = 22.0;
     final w = size.width - left - right;
     final chartH = size.height - top - bottom;
@@ -916,14 +907,13 @@ class _PayLineChart extends CustomPainter {
       _label(canvas, '¥${_fmtY(yMax * (1 - f))}', Offset(0, y - 6),
           const TextStyle(fontSize: 9, color: Color(0xFFAEB6C2)));
     }
-    // x 轴时间标签
-    final step = (((end - start) / 6).ceil()).clamp(1, 24);
-    for (var h = start; h <= end; h += step) {
+    // x 轴时间标签：每 3 小时一个
+    for (var h = start; h <= end; h += 3) {
       _label(canvas, '$h时', Offset(xFor(h) - 8, size.height - 16),
           const TextStyle(fontSize: 9, color: Color(0xFFAEB6C2)));
     }
 
-    // 三条折线 + 数据点
+    // 三条折线贯穿 24 小时（无数据的小时归零连线），数据点只在有收款的小时画
     for (final s in series) {
       final line = Path();
       var first = true;
@@ -941,7 +931,7 @@ class _PayLineChart extends CustomPainter {
             ..strokeCap = StrokeCap.round
             ..strokeJoin = StrokeJoin.round);
       for (var h = start; h <= end; h++) {
-        if (s.values[h] <= 0.004 && maxV > 0) continue;
+        if (s.values[h] <= 0.004) continue;
         final p = Offset(xFor(h), yFor(s.values[h]));
         canvas.drawCircle(p, 3.2, Paint()..color = Colors.white);
         canvas.drawCircle(
