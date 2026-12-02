@@ -156,14 +156,20 @@ class _ShiftPageState extends State<ShiftPage> {
               }
               // 当天整单折扣/改价累计（wx_order.whole_discount_*）
               final w = double.tryParse('${o['whole_discount_amount'] ?? 0}') ?? 0;
-              if (w > 0) {
-                if ((double.tryParse('${o['whole_discount_rate'] ?? 0}') ?? 0) > 0) {
-                  wRateT += w;
+              final wr = double.tryParse('${o['whole_discount_rate'] ?? 0}') ?? 0;
+              if (wr > 0) {
+                // 整单折扣：旧后端只写 rate 未写 amount 时，按 原价−实付 补算差额（v3.3.293f）
+                final amt = w > 0.004
+                    ? w
+                    : (double.tryParse('${o['original_total'] ?? 0}') ?? 0) -
+                        (double.tryParse('${o['total'] ?? 0}') ?? 0);
+                if (amt > 0.004) {
+                  wRateT += amt;
                   wRateC++;
-                } else {
-                  wRepT += w;
-                  wRepC++;
                 }
+              } else if (w > 0) {
+                wRepT += w;
+                wRepC++;
               }
             }
             if ('${o['refund_status']}' != '2') continue;
@@ -685,7 +691,7 @@ class _ShiftPageState extends State<ShiftPage> {
     );
   }
 
-  // ---------- 优惠与退款（v3.3.293f：优惠券/抹零/整单折扣/整单改价/退款 全列展示） ----------
+  // ---------- 优惠与退款（v3.3.293f：优惠券/抹零/整单折扣/整单改价展示；退款不计入统计，只显示文字） ----------
   Widget _discountCard() {
     return AppCard(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
@@ -693,8 +699,7 @@ class _ShiftPageState extends State<ShiftPage> {
         Row(children: [
           const Text('优惠与退款', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
           const Spacer(),
-          Text('退款 −¥${Fmt.money(refundAmount)}（$refundCount 笔）',
-              style: const TextStyle(fontSize: 12, color: PosTheme.textHint)),
+          const Text('退款不计入统计', style: TextStyle(fontSize: 12, color: PosTheme.textHint)),
         ]),
         const SizedBox(height: 14),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -702,10 +707,27 @@ class _ShiftPageState extends State<ShiftPage> {
           Expanded(child: _adjCol(Icons.savings_outlined, PosTheme.green, '抹零', mollenTotal, '$mollenCount 笔')),
           Expanded(child: _adjCol(Icons.percent, const Color(0xFFE5484D), '整单折扣', wholeRateTotal, '$wholeRateCount 笔')),
           Expanded(child: _adjCol(Icons.edit_outlined, const Color(0xFFA9660A), '整单改价', repriceTotal, '$repriceCount 笔')),
-          Expanded(child: _adjCol(Icons.assignment_return_outlined, PosTheme.red, '退款', refundAmount, '$refundCount 笔')),
+          Expanded(child: _refundCol()),
         ]),
       ]),
     );
+  }
+
+  /// 退款列（v3.3.293f）：金额/笔数不计入统计，固定显示「不计入统计」
+  static Widget _refundCol() {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Container(
+          width: 26, height: 26,
+          decoration: BoxDecoration(color: PosTheme.red.withOpacity(0.12), borderRadius: BorderRadius.circular(7)),
+          child: const Icon(Icons.assignment_return_outlined, color: PosTheme.red, size: 15),
+        ),
+        const SizedBox(width: 7),
+        const Flexible(child: Text('退款', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
+      ]),
+      const SizedBox(height: 9),
+      const Text('不计入统计', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: PosTheme.textHint)),
+    ]);
   }
 
   Widget _adjCol(IconData icon, Color c, String label, double amount, String sub) {
