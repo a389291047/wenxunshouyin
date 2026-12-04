@@ -278,7 +278,8 @@ class _OrderDetailPanelState extends State<OrderDetailPanel> {
     loadingDialog(context, '发送云打印…');
     try {
       // 补打是主动操作，不受 USB「手动打印模式」限制（v3.3.156）
-      await CloudPrinter.printManual(CloudPrinter.orderTicket(o));
+      // v3.3.296j：订单已开票时小票带开票二维码
+      await CloudPrinter.printManual(CloudPrinter.orderTicket(o, fapiaoQr: await _fapiaoQr()));
       if (!mounted) return;
       Navigator.pop(context);
       toast(context, '云打印已发送');
@@ -295,6 +296,20 @@ class _OrderDetailPanelState extends State<OrderDetailPanel> {
     }
   }
 
+  /// 订单已开票时补打小票带开票二维码（v3.3.296j）；未开票/查询失败返回空串
+  Future<String> _fapiaoQr() async {
+    try {
+      final no = '${o['order_no'] ?? ''}'.isNotEmpty
+          ? '${o['order_no']}'
+          : ('${o['order_sn'] ?? ''}'.isNotEmpty ? '${o['order_sn']}' : '');
+      if (no.isEmpty) return '';
+      final st = await Api.fapiaoStatus(Session.wenxunId, no);
+      final l = st['log'];
+      if (l is Map) return '${l['qr_code'] ?? ''}'.trim();
+    } catch (_) {}
+    return '';
+  }
+
   Future<void> _usbPrint() async {
     // USB 未启用时自动走蓝牙（v3.3.185），两者都没启用才提示去设置
     if (UsbPrinter.supported && await UsbPrinter.enabled()) {
@@ -306,7 +321,7 @@ class _OrderDetailPanelState extends State<OrderDetailPanel> {
       final spec = await UsbPrinter.currentSpec();
       setState(() => busy = true);
       try {
-        await UsbPrinter.printTicket(p, CloudPrinter.orderTicket(o),
+        await UsbPrinter.printTicket(p, CloudPrinter.orderTicket(o, fapiaoQr: await _fapiaoQr()),
             paperWidth: spec['width'] as int,
             mode: spec['mode'] as String,
             textW: spec['textW'] as int?,
@@ -323,7 +338,7 @@ class _OrderDetailPanelState extends State<OrderDetailPanel> {
       return;
     }
     // 蓝牙兜底
-    if (await BtPrinter.tryPrint(CloudPrinter.orderTicket(o))) {
+    if (await BtPrinter.tryPrint(CloudPrinter.orderTicket(o, fapiaoQr: await _fapiaoQr()))) {
       if (mounted) toast(context, '蓝牙打印已发送');
       return;
     }

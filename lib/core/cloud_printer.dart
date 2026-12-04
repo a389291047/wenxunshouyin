@@ -635,7 +635,7 @@ class CloudPrinter {
   ///      现按小数打印并带单位（0.534kg），按件行仍打 xN
   ///   3. 合计旧代码取 refund_amount ?? total，未退款时 refund_amount=0 顶着 → 合计 0.00；
   ///      现仅退款单取 refund_amount，普通单固定取 total
-  static String orderTicket(Map o, {bool isRefund = false}) {
+  static String orderTicket(Map o, {bool isRefund = false, String? fapiaoQr}) {
     final goods = parseGoods(o);
     final sb = StringBuffer();
     sb.writeln('<FS2><center>${isRefund ? '退款单' : '补打小票'}</center></FS2>');
@@ -715,6 +715,14 @@ class CloudPrinter {
     sb.writeln('支付方式: ${o['payment_method'] ?? '-'}');
     if (isRefund) {
       sb.writeln('退款时间: ${DateTime.now().toString().substring(0, 19)}');
+    }
+    // 电子发票二维码（v3.3.296j）：订单已开票时，结账单/补打小票带查看链接二维码
+    final fq = (fapiaoQr ?? '').trim();
+    if (fq.isNotEmpty) {
+      sb.writeln('--------------------------------');
+      sb.writeln('<FS2><center>电子发票</center></FS2>');
+      sb.writeln('扫码查看/下载电子发票');
+      sb.writeln('<QR>$fq</QR>');
     }
     sb.writeln('谢谢惠顾，欢迎下次光临');
     return sb.toString();

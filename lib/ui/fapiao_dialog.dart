@@ -2,10 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../core/api.dart';
+import '../core/bt_printer.dart';
+import '../core/cloud_printer.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
+import '../core/usb_printer.dart';
 import 'widgets.dart';
 
 /// 开发票弹窗（v3.3.291）：订单页 · 票通数电发票
@@ -415,11 +419,85 @@ class _FapiaoDialogState extends State<FapiaoDialog> {
         ),
       ]),
       if ('${l['qr_code'] ?? ''}'.isNotEmpty) ...[
-        const SizedBox(height: 6),
-        const Text('查看/下载：票通发送的短信、邮箱或二维码链接（可复制到浏览器打开）',
-            style: TextStyle(fontSize: 12, color: PosTheme.textHint)),
+        const SizedBox(height: 12),
+        const Center(
+          child: Text('开票二维码（扫码查看/下载电子发票）',
+              style: TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
+        ),
+        const SizedBox(height: 8),
+        Center(
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: PosTheme.line),
+            ),
+            child: QrImageView(
+              data: '${l['qr_code']}',
+              size: 150,
+              backgroundColor: Colors.white,
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: _printBill,
+          icon: const Icon(Icons.print, size: 16),
+          label: const Text('打印结账单（含开票二维码）', style: TextStyle(fontSize: 13)),
+        ),
       ],
     ]);
+  }
+
+  /// 打印结账单（v3.3.296j）：补打订单小票并带开票二维码
+  /// USB 优先（桌面主力）→ 蓝牙兜底 → 云打印
+  Future<void> _printBill() async {
+    final qr = '${log?['qr_code'] ?? ''}'.trim();
+    if (qr.isEmpty) {
+      toast(context, '暂无开票二维码', error: true);
+      return;
+    }
+    final ticket = CloudPrinter.orderTicket(widget.order, fapiaoQr: qr);
+    loadingDialog(context, '正在打印…');
+    try {
+      var sent = false;
+      if (UsbPrinter.supported && await UsbPrinter.enabled()) {
+        final p = await UsbPrinter.selectedPrinter();
+        if (p != null) {
+          final spec = await UsbPrinter.currentSpec();
+          await UsbPrinter.printTicket(p, ticket,
+              paperWidth: spec['width'] as int,
+              mode: spec['mode'] as String,
+              textW: spec['textW'] as int?,
+              offsetCols: spec['offsetCols'] as int? ?? 0);
+          sent = true;
+          if (mounted) {
+            Navigator.pop(context); // 关 loading
+            toast(context, 'USB 打印已发送（${spec['label']}）');
+          }
+        }
+      }
+      if (!sent && await BtPrinter.tryPrint(ticket)) {
+        if (mounted) {
+          Navigator.pop(context);
+          toast(context, '蓝牙打印已发送');
+        }
+        sent = true;
+      }
+      if (!sent) {
+        await CloudPrinter.printManual(ticket);
+        if (mounted) {
+          Navigator.pop(context);
+          toast(context, '云打印已发送');
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        Navigator.pop(context);
+        toast(context, '打印失败：$e', error: true);
+      }
+    }
   }
 
   /// 失败
