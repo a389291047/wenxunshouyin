@@ -30,15 +30,9 @@ class _FapiaoDialogState extends State<FapiaoDialog> {
   String orderNo = '';
   double orderAmount = 0; // 零售 total / 餐饮 final_total
 
-  // 商户开票设置
+  // 商户开票设置（v3.3.296j：首次配置移到小程序/H5，收银端只读不填）
   Map cfg = {};
   bool serviceReady = false;
-  final taxNoCtl = TextEditingController();
-  final entNameCtl = TextEditingController();
-  final itemNameCtl = TextEditingController();
-  final taxRateCtl = TextEditingController();
-  final taxCodeCtl = TextEditingController();
-  bool savingCfg = false;
 
   // 开票表单
   int titleType = 1; // 1 个人 2 单位
@@ -74,11 +68,6 @@ class _FapiaoDialogState extends State<FapiaoDialog> {
   @override
   void dispose() {
     _pollTimer?.cancel();
-    taxNoCtl.dispose();
-    entNameCtl.dispose();
-    itemNameCtl.dispose();
-    taxRateCtl.dispose();
-    taxCodeCtl.dispose();
     titleCtl.dispose();
     titleTaxCtl.dispose();
     emailCtl.dispose();
@@ -93,11 +82,6 @@ class _FapiaoDialogState extends State<FapiaoDialog> {
       serviceReady = r['service_ready'] == true;
       final c = r['config'];
       cfg = c is Map ? Map<String, dynamic>.from(c) : <String, dynamic>{};
-      taxNoCtl.text = '${cfg['taxpayer_num'] ?? ''}';
-      entNameCtl.text = '${cfg['enterprise_name'] ?? ''}';
-      itemNameCtl.text = '${cfg['item_name'] ?? ''}';
-      taxRateCtl.text = '${cfg['tax_rate'] ?? ''}';
-      taxCodeCtl.text = '${cfg['tax_code'] ?? ''}';
       final st = await Api.fapiaoStatus(Session.wenxunId, orderNo);
       status = (st['status'] is int) ? st['status'] as int : int.tryParse('${st['status']}') ?? -1;
       statusMsg = '${st['msg'] ?? ''}';
@@ -115,33 +99,11 @@ class _FapiaoDialogState extends State<FapiaoDialog> {
     if (mounted) setState(() => loading = false);
   }
 
-  Future<void> _saveCfg() async {
-    setState(() => savingCfg = true);
-    try {
-      await Api.fapiaoSaveConfig(
-        wenxunId: Session.wenxunId,
-        taxpayerNum: taxNoCtl.text.trim().toUpperCase(),
-        enterpriseName: entNameCtl.text.trim(),
-        itemName: itemNameCtl.text.trim(),
-        taxRate: taxRateCtl.text.trim(),
-        taxCode: taxCodeCtl.text.trim(),
-      );
-      if (!mounted) return;
-      toast(context, '开票设置已保存');
-      await _load();
-    } on ApiError catch (e) {
-      if (mounted) toast(context, e.message, error: true);
-    } catch (e) {
-      if (mounted) toast(context, e is TimeoutException ? '网络请求超时，请重试' : '保存失败：$e', error: true);
-    }
-    if (mounted) setState(() => savingCfg = false);
-  }
-
   bool get _cfgReady =>
-      taxNoCtl.text.trim().isNotEmpty &&
-      itemNameCtl.text.trim().isNotEmpty &&
-      taxRateCtl.text.trim().isNotEmpty &&
-      taxCodeCtl.text.trim().isNotEmpty;
+      '${cfg['taxpayer_num'] ?? ''}'.trim().isNotEmpty &&
+      '${cfg['item_name'] ?? ''}'.trim().isNotEmpty &&
+      '${cfg['tax_rate'] ?? ''}'.trim().isNotEmpty &&
+      '${cfg['tax_code'] ?? ''}'.trim().isNotEmpty;
 
   Future<void> _submit() async {
     if (titleCtl.text.trim().isEmpty) {
@@ -258,7 +220,7 @@ class _FapiaoDialogState extends State<FapiaoDialog> {
       return _hint('发票服务正在开通中，请联系服务商完成票通平台配置。');
     }
     if (!_cfgReady) {
-      return _settingsForm();
+      return _scanToConfig();
     }
     switch (status) {
       case 0:
@@ -287,23 +249,35 @@ class _FapiaoDialogState extends State<FapiaoDialog> {
     );
   }
 
-  /// 开票设置（商户自助填写，票通入驻后生效）
-  Widget _settingsForm() {
+  /// 未配置 → 显示二维码（v3.3.296j：首次开票设置移到手机端——
+  /// 微信扫码进 H5 设置页，或在稳讯收银小程序「我的 → 开票设置」操作）
+  Widget _scanToConfig() {
+    final url = '${Api.base}/index/fapiaoh5/setting?wenxun_id=${Session.wenxunId}';
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _hint('首次使用请先完善商户开票信息（需先在票通平台完成企业入驻）'),
-      PosField(controller: taxNoCtl, label: '纳税人识别号', hint: '营业执照统一社会信用代码', icon: Icons.corporate_fare, fontSize: 13.5),
-      const SizedBox(height: 8),
-      PosField(controller: entNameCtl, label: '企业名称（选填）', icon: Icons.business, fontSize: 13.5),
-      const SizedBox(height: 8),
-      PosField(controller: itemNameCtl, label: '开票项目名', hint: '如：餐费 / *餐饮服务*餐费 / 商品', icon: Icons.inventory_2, fontSize: 13.5),
-      const SizedBox(height: 8),
-      Row(children: [
-        Expanded(child: PosField(controller: taxRateCtl, label: '税率', hint: '0.01', icon: Icons.percent, fontSize: 13.5)),
-        const SizedBox(width: 10),
-        Expanded(child: PosField(controller: taxCodeCtl, label: '税收分类编码', hint: '19 位', icon: Icons.tag, fontSize: 13.5)),
-      ]),
+      const Text('微信扫描二维码，在手机端完成开票设置',
+          textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: PosTheme.textSub)),
+      const SizedBox(height: 12),
+      Center(
+        child: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: PosTheme.line),
+          ),
+          child: QrImageView(data: url, size: 170, backgroundColor: Colors.white),
+        ),
+      ),
+      const SizedBox(height: 6),
+      const Text('也可在稳讯收银小程序「我的 → 开票设置」里填写',
+          textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: PosTheme.textHint)),
       const SizedBox(height: 14),
-      BigButton('保存设置', onTap: savingCfg ? null : _saveCfg, height: 46),
+      OutlinedButton.icon(
+        onPressed: _load,
+        icon: const Icon(Icons.refresh, size: 17),
+        label: const Text('保存后点此刷新', style: TextStyle(fontSize: 13.5)),
+      ),
     ]);
   }
 
