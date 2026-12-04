@@ -92,6 +92,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
   List cats = [];
   List goods = [];
   int selectedCat = -1; // -1 全部
+  String brandFilter = ''; // 服装版品牌筛选（v3.3.293h，''=全部品牌）
   String keyword = '';
   bool loading = true;
   String? error;
@@ -434,20 +435,39 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
   List get filtered {
     Iterable g = goods;
     if (selectedCat > 0) {
-      g = g.where((x) => '${x['cat_id']}' == '$selectedCat');
+      // 二级分类（服装版 v3.3.293h）：选中一级分类时包含其子分类商品；
+      // 无 pid 列的旧数据全为 0，行为与旧版一致
+      final childIds = cats
+          .where((c) => '${c['pid'] ?? 0}' == '$selectedCat')
+          .map((c) => '${c['id']}')
+          .toSet();
+      g = g.where((x) =>
+          '${x['cat_id']}' == '$selectedCat' || childIds.contains('${x['cat_id']}'));
+    }
+    if (brandFilter.isNotEmpty) {
+      g = g.where((x) => '${x['brand'] ?? ''}'.trim() == brandFilter);
     }
     if (keyword.isNotEmpty) {
       // 名称 + 简拼（jianpin 首字母字段，忽略大小写）+ 商品编码/条码 三匹配（v3.3.65 / v3.3.221）
       // 编码匹配是为触屏键盘的数字键准备的：顾客能输条码找货，扫码枪扫普通条码也能过滤出结果
+      // 服装版（v3.3.293h）：款号 / 品牌也参与搜索（吊牌上的两个核心信息）
       final kw = keyword.toLowerCase();
       g = g.where((x) =>
           '${x['title']}'.contains(keyword) ||
           '${x['jianpin'] ?? ''}'.toLowerCase().contains(kw) ||
-          '${x['code'] ?? x['bianma'] ?? ''}'.contains(keyword));
+          '${x['code'] ?? x['bianma'] ?? ''}'.contains(keyword) ||
+          '${x['style_no'] ?? ''}'.toLowerCase().contains(kw) ||
+          '${x['brand'] ?? ''}'.toLowerCase().contains(kw));
     }
     // 商品排序（v3.3.266）：设置页可选销量/添加时间/价格/名称，本机保存即时生效
     return DisplayPrefs.sortGoods(g.toList(), DisplayPrefs.goodsSort.value);
   }
+
+  /// 一级分类 id 列表（服装版二级分类用；pid 全为 0 时与 cats 相同）
+  List get _rootCats => cats.where((c) => '${c['pid'] ?? 0}' == '0').toList();
+
+  List get _childCats =>
+      cats.where((c) => '${c['pid'] ?? 0}' == '$selectedCat').toList();
 
   double get total => cart.fold<double>(0, (s, l) => s + l.unitPrice * l.payNum);
   // 件数：按件商品累加数量，称重行按 1 笔计
@@ -1277,12 +1297,12 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
                       children: cartSide == 'left'
                           ? [
                               _cartPanel(), // 购物车在左（v3.3.189 可配置）
-                              Expanded(child: isCloth ? _goodsList() : _goodsGrid()), // 服装版=列表逛选布局
+                              Expanded(child: isCloth ? _clothGoodsArea() : _goodsGrid()), // 服装版=列表逛选布局（带品牌筛选条）
                               _catRail(indicatorRight: true), // 分类栏在最右，选中线显示在右侧
                             ]
                           : [
                               _catRail(),
-                              Expanded(child: isCloth ? _goodsList() : _goodsGrid()), // 服装版=列表逛选布局
+                              Expanded(child: isCloth ? _clothGoodsArea() : _goodsGrid()), // 服装版=列表逛选布局（带品牌筛选条）
                               _cartPanel(), // 购物车在右（默认）
                             ],
                     ),
@@ -1428,9 +1448,9 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
         // 商超版（v3.3.282）：手输条码回车立即加购；16-32 位付款码直接收款
         onSubmitted: (v) {
           final t = v.trim();
-          if (!isMarket || !RegExp(r'^\d+$').hasMatch(t)) return;
+          if (!(isMarket || isCloth) || !RegExp(r'^\d+$').hasMatch(t)) return;
           scanDebounce?.cancel();
-          if (DisplayPrefs.marketDirectPay.value && RegExp(r'^\d{16,32}$').hasMatch(t)) {
+          if (isMarket && DisplayPrefs.marketDirectPay.value && RegExp(r'^\d{16,32}$').hasMatch(t)) {
             _marketDirectPay(t);
           } else if (t.length >= 6) {
             _tryScanAdd(t);
@@ -1443,14 +1463,15 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
 
   /// 搜索/扫码输入：普通关键词直接过滤；扫到条码秤标签（2 前缀 13 位）自动解析入购物车
   /// 超市便利店视图（v3.3.282）：纯数字 ≥6 位防抖精确匹配条码，直接加购
+  /// 服装版（v3.3.293h）：同样支持扫吊牌码，在多规格 SKU 里精确匹配后直接加购
   void _onSearchChanged(String v) {
     setState(() => keyword = v.trim());
     scanDebounce?.cancel();
     final t = v.trim();
     if (!RegExp(r'^2\d{12}$').hasMatch(t)) {
-      if (isMarket && RegExp(r'^\d+$').hasMatch(t)) {
+      if ((isMarket || isCloth) && RegExp(r'^\d+$').hasMatch(t)) {
         // 商超版：16-32 位 = 顾客付款码 → 直接按当前购物车应收发起扫码收款（开关控制，v3.3.282）
-        if (DisplayPrefs.marketDirectPay.value && RegExp(r'^\d{16,32}$').hasMatch(t)) {
+        if (isMarket && DisplayPrefs.marketDirectPay.value && RegExp(r'^\d{16,32}$').hasMatch(t)) {
           scanDebounce = Timer(const Duration(milliseconds: 180), () => _marketDirectPay(t));
           return;
         }
@@ -1464,11 +1485,44 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     scanDebounce = Timer(const Duration(milliseconds: 180), () => _tryScaleBarcode(t));
   }
 
-  /// 商超版（v3.3.282）：扫条码精确匹配商品 → 直接加入购物车
-  /// 秤标签已在 _onSearchChanged 单独走秤解析；这里兜普通商品条码。
-  /// 称重商品（非秤标签扫码）弹称重面板；多规格商品提示回列表点选。
+  /// 扫码加购（v3.3.282 商超版 / v3.3.293h 服装版扩展）：
+  /// 1. 服装吊牌：先在多规格 SKU 里精确匹配吊牌码 → 直接加购该颜色尺码
+  /// 2. 普通商品：匹配商品条码 → 加购（称重弹称重面板）
   Future<void> _tryScanAdd(String code) async {
-    if (!isMarket || !mounted) return;
+    if ((!isMarket && !isCloth) || !mounted) return;
+
+    // 吊牌码匹配（多规格 SKU 的 code）：服装版核心入口
+    Map? skuHit;
+    Map? skuGoods;
+    for (final g in goods) {
+      for (final s in (g['specs'] as List?) ?? []) {
+        final sc = '${(s as Map)['code'] ?? ''}'.trim();
+        if (sc.isNotEmpty && sc == code) {
+          skuHit = s as Map;
+          skuGoods = g;
+          break;
+        }
+      }
+      if (skuHit != null) break;
+    }
+    if (skuHit != null && skuGoods != null) {
+      searchCtrl.clear();
+      setState(() => keyword = '');
+      searchKeeper.node.requestFocus();
+      _add({
+        'id': skuGoods['id'],
+        'sku_id': skuHit['id'],
+        'title': '${skuGoods['title']}·${skuHit['name']}',
+        'amount': skuHit['amount'],
+        'guige': '${skuHit['name']}',
+        'goods_image': skuGoods['goods_image'] ?? '',
+        'goods_image_url': skuGoods['goods_image_url'] ?? '',
+        'goods_image_url_alt': skuGoods['goods_image_url_alt'] ?? '',
+      });
+      toast(context, '已加入：${skuGoods['title']}·${skuHit['name']}');
+      return;
+    }
+
     Map? hit;
     for (final g in goods) {
       final c = '${g['code'] ?? g['bianma'] ?? g['barcode'] ?? ''}'.trim();
@@ -1483,7 +1537,8 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
       return;
     }
     if (_hasSpecs(hit)) {
-      toast(context, '「${hit['title']}」是多规格商品，请切换回商品列表手动点选', error: true);
+      toast(context, '「${hit['title']}」是多规格商品，请从列表点选规格', error: true);
+      searchKeeper.node.requestFocus();
       return;
     }
     searchCtrl.clear();
@@ -1957,31 +2012,50 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
 
   // 分类栏（加宽 + 大点击区）
   /// [indicatorRight]：分类栏贴在屏幕右缘（购物车在左布局）时，选中线画在右侧
+  /// 服装版（v3.3.293h）：一级分类展开显示二级子分类（缩进小字），点一级=含全部子类
   Widget _catRail({bool indicatorRight = false}) {
-    final all = [{'id': -1, 'title': '全部'}, ...cats];
+    final List all;
+    if (isCloth && cats.any((c) => '${c['pid'] ?? 0}' != '0')) {
+      // 有二级分类：一级分类后展开其子分类
+      all = [{'id': -1, 'title': '全部'}];
+      for (final p in _rootCats) {
+        all.add(p);
+        final children = cats.where((c) => '${c['pid'] ?? 0}' == '${p['id']}').toList();
+        final expanded = selectedCat == p['id'] ||
+            children.any((c) => c['id'] == selectedCat);
+        if (expanded) all.addAll(children);
+      }
+    } else {
+      all = [{'id': -1, 'title': '全部'}, ...cats];
+    }
     return Container(
       width: 124,
       color: Colors.white,
       child: ListView.builder(
         itemCount: all.length,
         itemBuilder: (_, i) {
-          final c = all[i];
+          final c = all[i] as Map;
           final on = selectedCat == c['id'];
+          final isChild = '${c['pid'] ?? 0}' != '0';
           final line = BorderSide(color: on ? PosTheme.accentLive : Colors.transparent, width: 4);
           return InkWell(
             onTap: () => setState(() => selectedCat = c['id']),
             child: Container(
-              height: 58,
+              height: isChild ? 44 : 58,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: on ? PosTheme.tint : Colors.transparent,
                 border: indicatorRight ? Border(right: line) : Border(left: line),
               ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Text('${c['title']}',
+                padding: EdgeInsets.symmetric(horizontal: isChild ? 6 : 6),
+                child: Text('${isChild ? '· ' : ''}${c['title']}',
                     maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 15, color: on ? PosTheme.accentLive : PosTheme.textMain, fontWeight: on ? FontWeight.w600 : FontWeight.w400)),
+                    textAlign: isChild ? TextAlign.left : TextAlign.center,
+                    style: TextStyle(
+                        fontSize: isChild ? 13.5 : 15,
+                        color: on ? PosTheme.accentLive : (isChild ? PosTheme.textSub : PosTheme.textMain),
+                        fontWeight: on ? FontWeight.w600 : (isChild ? FontWeight.w400 : FontWeight.w400))),
               ),
             ),
           );
@@ -2039,14 +2113,31 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
   // 商品卡片字体（v3.3.193 设置 → 显示设置）：小 0.85 / 标准 1.0 / 大 1.2 / 特大 1.4
   // 图片开关（v3.3.196）：显示图片 = 上图下文；不显示 = 纯文字卡片（左侧主色竖条 + 大字名称 + 价格 + 规格角标）
   /// 商品卡价格文本（v3.3.289）：选中会员且有等级折扣时显示会员价 + 原价划线
+  /// 服装版（v3.3.293h）：吊牌价 > 售价时显示「售价 + 吊牌价划线」（划线优先级低于会员价划线）
   Widget _cardPriceText(Map g, double f, {required double fontSize, required bool weighted, bool small = false}) {
     final orig = _price(g);
     final vipP = _memberPriceOf(g);
     final hasVip = vip != null && _vipDiscOn && vipP != orig;
+    final tag = double.tryParse('${g['tag_price'] ?? 0}') ?? 0;
+    final hasTag = !hasVip && tag > orig + 0.004;
     if (!hasVip) {
-      return Text(weighted ? '¥${Fmt.money(orig)}/${_unitOf(g)}' : '¥${Fmt.money(orig)}',
-          maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: fontSize * f, color: PosTheme.accentLive, fontWeight: FontWeight.w800, fontFamily: PosTheme.priceFont));
+      return Row(children: [
+        Flexible(
+          child: Text(weighted ? '¥${Fmt.money(orig)}/${_unitOf(g)}' : '¥${Fmt.money(orig)}',
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: fontSize * f, color: PosTheme.accentLive, fontWeight: FontWeight.w800, fontFamily: PosTheme.priceFont)),
+        ),
+        if (hasTag) ...[
+          const SizedBox(width: 5),
+          Text('¥${Fmt.money(tag)}',
+              maxLines: 1,
+              style: TextStyle(
+                  fontSize: (small ? 11 : 12) * f,
+                  color: PosTheme.textHint,
+                  decoration: TextDecoration.lineThrough,
+                  decorationColor: PosTheme.textHint)),
+        ],
+      ]);
     }
     return Row(children: [
       Flexible(
@@ -2225,6 +2316,55 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
 
   /// 服装版商品列表（v3.3.282，行业=5）：单列大行逛选布局——
   /// 左缩略图 + 名称/规格/价格 + 加购按钮，适合服装鞋帽慢慢翻
+  /// 服装版商品区（v3.3.293h）：顶部品牌筛选条 + 商品列表
+  Widget _clothGoodsArea() {
+    // 品牌列表：从商品数据实时提取（有 brand 字段且有内容的）
+    final brands = <String>{};
+    for (final g in goods) {
+      final b = '${g['brand'] ?? ''}'.trim();
+      if (b.isNotEmpty) brands.add(b);
+    }
+    return Column(children: [
+      if (brands.isNotEmpty)
+        Container(
+          width: double.infinity,
+          color: Colors.white,
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _brandChip('全部品牌', ''),
+              for (final b in brands.toList()..sort()) _brandChip(b, b),
+            ],
+          ),
+        ),
+      if (brands.isNotEmpty) Container(height: 1, color: PosTheme.line),
+      Expanded(child: _goodsList()),
+    ]);
+  }
+
+  Widget _brandChip(String label, String value) {
+    final on = brandFilter == value;
+    return InkWell(
+      onTap: () => setState(() => brandFilter = on ? '' : value),
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: on ? PosTheme.accentLive : const Color(0xFFF5F6F8),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: on ? PosTheme.accentLive : PosTheme.line),
+        ),
+        child: Text(label,
+            style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: on ? Colors.white : PosTheme.textSub)),
+      ),
+    );
+  }
+
   Widget _goodsList() {
     final list = filtered;
     if (list.isEmpty) return const EmptyView('该分类暂无在售商品', icon: Icons.checkroom);
@@ -2235,6 +2375,13 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
       itemBuilder: (_, i) {
         final g = list[i];
         final guige = '${g['guige'] ?? ''}'.trim();
+        final styleNo = '${g['style_no'] ?? ''}'.trim();
+        final brand = '${g['brand'] ?? ''}'.trim();
+        final meta = [
+          if (styleNo.isNotEmpty) '款号 $styleNo',
+          if (brand.isNotEmpty) brand,
+        ].join(' · ');
+        final skuCount = (g['specs'] as List?)?.length ?? 0;
         return InkWell(
           onTap: () => _tapGoods(g),
           borderRadius: BorderRadius.circular(14),
@@ -2255,15 +2402,22 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
                 ),
               ),
               const SizedBox(width: 12),
-              // 名称 + 规格
+              // 名称 + 款号/品牌 + 规格
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('${g['title']}', maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700)),
-                  if (guige.isNotEmpty)
+                  if (meta.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 3),
-                      child: Text('规格：$guige', maxLines: 1, overflow: TextOverflow.ellipsis,
+                      child: Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
+                    ),
+                  if (skuCount > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text('$skuCount 个颜色尺码 · 共 ${g['stock'] ?? 0} 件',
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
                     ),
                   const SizedBox(height: 5),
@@ -4092,7 +4246,9 @@ class _SkuPickerDialogState extends State<RetailSkuPickerDialog> {
           _header(),
           const SizedBox(height: 20),
           Flexible(
-            child: _groupMode ? _groupBody() : _flatBody(),
+            child: _groupMode
+                ? (_groups.length == 2 ? _matrixBody() : _groupBody())
+                : _flatBody(),
           ),
         ]),
       ),
@@ -4120,6 +4276,93 @@ class _SkuPickerDialogState extends State<RetailSkuPickerDialog> {
         child: const SizedBox(width: 40, height: 40, child: Icon(Icons.close, size: 26, color: PosTheme.textHint)),
       ),
     ]);
+  }
+
+  // ---------- 矩阵模式（服装版 v3.3.293h：两个维度 = 颜色×尺码网格） ----------
+  /// 行 = 颜色（type=1 优先，否则第一组），列 = 尺码（type=2 优先，否则第二组）
+  Map? _skuByValueIds(Set<int> ids) {
+    for (final s in _specs) {
+      final v = _parseIds((s as Map)['value_ids']);
+      if (v.length == ids.length && v.toSet().containsAll(ids)) return s;
+    }
+    return null;
+  }
+
+  Widget _matrixBody() {
+    // 行列分配：type 1=颜色做行、2=尺码做列；无 type 标记按顺序（第一组做行）
+    final g1 = _groups[0] as Map;
+    final g2 = _groups[1] as Map;
+    final t1 = int.tryParse('${g1['type'] ?? 0}') ?? 0;
+    final t2 = int.tryParse('${g2['type'] ?? 0}') ?? 0;
+    final colorIsFirst = t1 == 1 || t2 == 2 || (t1 == 0 && t2 == 0);
+    final rowG = colorIsFirst ? g1 : g2;
+    final colG = colorIsFirst ? g2 : g1;
+    final rows = (rowG['values'] as List?) ?? [];
+    final cols = (colG['values'] as List?) ?? [];
+
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Flexible(
+        child: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final r in rows) ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text('${(r as Map)['name'] ?? ''}',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final c in cols) _matrixCell(r as Map, c as Map),
+                  ],
+                ),
+              ),
+            ],
+          ]),
+        ),
+      ),
+      _bottomBar(),
+    ]);
+  }
+
+  Widget _matrixCell(Map r, Map c) {
+    final rid = int.tryParse('${r['id']}') ?? 0;
+    final cid = int.tryParse('${c['id']}') ?? 0;
+    final m = _skuByValueIds({rid, cid});
+    final stock = m == null ? 0 : (int.tryParse('${m['stock'] ?? 0}') ?? 0);
+    final out = m == null || stock <= 0;
+    final price = m == null ? 0.0 : (double.tryParse('${m['amount'] ?? 0}') ?? 0.0);
+    final code = m == null ? '' : '${m['code'] ?? ''}'.trim();
+    return InkWell(
+      onTap: out ? null : () => Navigator.pop(context, m),
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        width: 148,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: out ? const Color(0xFFF7F8FA) : const Color(0xFFFFF7F4),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: out ? PosTheme.line : PosTheme.accent.withOpacity(0.4)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${c['name'] ?? ''}',
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: out ? PosTheme.textHint : PosTheme.textMain)),
+          const SizedBox(height: 2),
+          Text(out ? '断码' : '库存 $stock',
+              style: TextStyle(fontSize: 12, color: out ? const Color(0xFFE5484D) : PosTheme.textSub, fontWeight: out ? FontWeight.w600 : FontWeight.w400)),
+          if (!out && price > 0) ...[
+            const SizedBox(height: 2),
+            Text('¥${Fmt.money(price)}${code.isEmpty ? '' : '  $code'}',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: PosTheme.accentLive, fontWeight: FontWeight.w700, fontFamily: PosTheme.priceFont)),
+          ],
+        ]),
+      ),
+    );
   }
 
   // ---------- 组合模式 ----------

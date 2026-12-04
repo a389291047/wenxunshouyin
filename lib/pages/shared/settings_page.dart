@@ -31,6 +31,7 @@ import '../../ui/receipt_preview.dart';
 import '../../ui/update_dialog.dart';
 import '../../ui/widgets.dart';
 import '../customer_screen_page.dart';
+import '../cloth/cloth_manage_page.dart';
 import '../login_page.dart';
 import 'kefu_page.dart';
 
@@ -2007,6 +2008,7 @@ class _SettingsPageState extends State<SettingsPage> {
     {'key': 'drawer',   'icon': Icons.savings_outlined,     'label': '钱箱'},
     {'key': 'receipt',  'icon': Icons.receipt_long_outlined,'label': '小票打印设置'},
     {'key': 'zuofa',    'icon': Icons.restaurant_menu,      'label': '常用做法'},
+    {'key': 'cloth',    'icon': Icons.checkroom,            'label': '服装商品管理'},
     {'key': 'scale',    'icon': Icons.scale_outlined,        'label': '称重设备'},
     {'key': 'voice',    'icon': Icons.volume_up_outlined,   'label': '语音播报'},
     {'key': 'password', 'icon': Icons.lock_outline,         'label': '权限密码'},
@@ -2023,6 +2025,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (it['key'] == 'bt' && !BtPrinter.supported) continue;        // 不支持蓝牙的设备不显示
       if (it['key'] == 'drawer' && !CashDrawer.supported) continue;   // 钱箱仅 Windows / Android
       if (it['key'] == 'zuofa' && Session.hangye != 2) continue;      // 常用做法仅餐饮版
+      if (it['key'] == 'cloth' && Session.hangye != 5) continue;      // 服装商品管理仅服装版（v3.3.293h）
       if (it['key'] == 'scale' && !ScaleSupport.canUseScale) continue; // 苹果端不接秤，只手输重量
       if (it['key'] == 'cd' && !(Platform.isWindows || Platform.isAndroid)) continue; // 副屏客显：Windows / 安卓（v3.3.212）
       list.add(it);
@@ -2087,7 +2090,14 @@ class _SettingsPageState extends State<SettingsPage> {
                     borderRadius: BorderRadius.circular(10),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(10),
-                      onTap: () => setState(() => _nav = '${n['key']}'),
+                      onTap: () {
+                        // 服装商品管理是独立整页（v3.3.293h），点击直接打开不占导航选中态
+                        if (n['key'] == 'cloth') {
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => const ClothManagePage()));
+                          return;
+                        }
+                        setState(() => _nav = '${n['key']}');
+                      },
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                         child: Row(children: [
