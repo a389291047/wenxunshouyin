@@ -1004,44 +1004,6 @@ class Api {
     return {'count': int.tryParse('${d['count'] ?? 0}') ?? 0, 'amount': double.tryParse('${d['amount'] ?? 0}') ?? 0};
   }
 
-  // ==================== 服装版（v3.3.293h，需后端 tp8-clothing-1204v1） ====================
-
-  /// 服装版字段迁移状态：ready=true 才显示服装入口/矩阵功能
-  static Future<bool> clothReady(int wenxunId) async {
-    try {
-      final r = await post('/shouyin/clothing/status', {'wenxun_id': wenxunId});
-      return r['ready'] == true;
-    } on ApiError {
-      return false; // 旧后端 404 → 服装版未启用
-    }
-  }
-
-  /// 保存商品服装字段（款号/品牌/吊牌价/多图）
-  static Future<void> clothSaveGoods(Map<String, dynamic> p) async {
-    final r = await post('/shouyin/clothing/saveGoods', p);
-    if ('${r['code']}' != '200') throw ApiError('${r['msg'] ?? '保存失败'}');
-  }
-
-  /// 矩阵批量重建 SKU（dims: [{title,type,values:[{name,sort}]}]，skus: [{value_ids,amount,stock,code,image}]）
-  static Future<void> clothBuildSkus(Map<String, dynamic> p) async {
-    final r = await post('/shouyin/clothing/buildSkus', p);
-    if ('${r['code']}' != '200') throw ApiError('${r['msg'] ?? '保存失败'}');
-  }
-
-  /// 矩阵单格更新（sku_id + 可选 amount/stock/code/image）
-  static Future<void> clothSaveSku(Map<String, dynamic> p) async {
-    final r = await post('/shouyin/clothing/saveSku', p);
-    if ('${r['code']}' != '200') throw ApiError('${r['msg'] ?? '保存失败'}');
-  }
-
-  /// 断码/补货清单：库存 ≤ threshold 的 SKU（按库存升序）
-  static Future<List> clothShortage(int wenxunId, {int threshold = 5}) async {
-    final r = await post('/shouyin/clothing/shortage', {'wenxun_id': wenxunId, 'threshold': threshold});
-    if ('${r['code']}' != '200') throw ApiError('${r['msg'] ?? '查询失败'}');
-    final src = r['data'] is Map ? r['data'] : r;
-    return ((src as Map)['list'] ?? []) as List;
-  }
-
   // ==================== 订单配送（美团/京东秒送/淘宝闪购） ====================
 
   /// 平台配置列表
