@@ -49,7 +49,12 @@ class _ClothManagePageState extends State<ClothManagePage> {
         setState(() { loading = false; });
         return;
       }
-      final r = await Api.goodsAllCached(Session.wenxunId, force: force);
+      // v3.3.296：先吃本地缓存（onCache），指纹一致服务器回 unchanged（null）时
+      // 缓存数据已在 goods/cats 里，不再恒空列表
+      final r = await Api.goodsAllCached(Session.wenxunId, force: force, onCache: (c) {
+        goods = ((c['goods'] ?? []) as List);
+        cats = ((c['cat'] ?? []) as List);
+      });
       if (r != null) {
         goods = (r['goods'] ?? []) as List;
         cats = (r['cat'] ?? []) as List;
