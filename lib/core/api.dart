@@ -1349,6 +1349,34 @@ class Api {
     });
   }
 
+  /// KDS 厨显订单列表（v3.3.299）：cats 空=全部分类；keepMin=整单出品后继续显示的分钟数
+  static Future<Map<String, dynamic>> kdsOrders({
+    required int wenxunId,
+    List<int> cats = const [],
+    int keepMin = 30,
+  }) async {
+    return post('/api/kds/orders', {
+      'wenxun_id': wenxunId,
+      'cats': cats,
+      'keep_min': keepMin,
+    });
+  }
+
+  /// KDS 推进菜品状态（v3.3.299）：status 0待制作 1制作中 2已出品；itemIds=明细 id 列表
+  static Future<Map<String, dynamic>> kdsUpdate({
+    required int wenxunId,
+    required List<int> itemIds,
+    required int status,
+  }) async {
+    return post('/api/kds/update', {
+      'wenxun_id': wenxunId,
+      'item_ids': itemIds,
+      'status': status,
+      'operator_id': Session.staffId,
+      'operator_name': Session.staffName,
+    });
+  }
+
   /// 修改未传后厨明细的做法备注（v3.3.141）：itemIds=明细 id 列表，remark 空串=清除做法
   static Future<Map<String, dynamic>> tableItemZuofa({
     required int wenxunId,

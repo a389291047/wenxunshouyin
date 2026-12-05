@@ -14,6 +14,7 @@ import '../../core/clear_pin.dart';
 import '../../core/cloud_printer.dart';
 import '../../core/customer_display.dart';
 import '../../core/display_prefs.dart';
+import '../../core/kds_prefs.dart';
 import '../../core/layout_prefs.dart';
 import '../../core/pay_methods.dart';
 import '../../core/print_prefs.dart';
@@ -32,6 +33,7 @@ import '../../ui/update_dialog.dart';
 import '../../ui/widgets.dart';
 import '../customer_screen_page.dart';
 import '../login_page.dart';
+import 'kds_page.dart';
 import 'kefu_page.dart';
 
 /// 设置页（零售/餐饮共用）：店铺信息、云打印、USB打印、账号、关于
@@ -2007,6 +2009,7 @@ class _SettingsPageState extends State<SettingsPage> {
     {'key': 'drawer',   'icon': Icons.savings_outlined,     'label': '钱箱'},
     {'key': 'receipt',  'icon': Icons.receipt_long_outlined,'label': '小票打印设置'},
     {'key': 'zuofa',    'icon': Icons.restaurant_menu,      'label': '常用做法'},
+    {'key': 'kds',      'icon': Icons.tv_outlined,           'label': 'KDS厨显'},
     {'key': 'scale',    'icon': Icons.scale_outlined,        'label': '称重设备'},
     {'key': 'voice',    'icon': Icons.volume_up_outlined,   'label': '语音播报'},
     {'key': 'password', 'icon': Icons.lock_outline,         'label': '权限密码'},
@@ -2023,6 +2026,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (it['key'] == 'bt' && !BtPrinter.supported) continue;        // 不支持蓝牙的设备不显示
       if (it['key'] == 'drawer' && !CashDrawer.supported) continue;   // 钱箱仅 Windows / Android
       if (it['key'] == 'zuofa' && Session.hangye != 2) continue;      // 常用做法仅餐饮版
+      if (it['key'] == 'kds' && Session.hangye != 2) continue;        // KDS 厨显仅餐饮版（v3.3.299）
       if (it['key'] == 'scale' && !ScaleSupport.canUseScale) continue; // 苹果端不接秤，只手输重量
       if (it['key'] == 'cd' && !(Platform.isWindows || Platform.isAndroid)) continue; // 副屏客显：Windows / 安卓（v3.3.212）
       list.add(it);
@@ -2040,6 +2044,7 @@ class _SettingsPageState extends State<SettingsPage> {
       case 'drawer':  return _drawerCard();
       case 'receipt': return _printPrefsCard();
       case 'zuofa':   return _zuofaCard();
+      case 'kds':     return const _KdsCard();
       case 'scale':   return const _ScaleCard();
       case 'voice':   return _voiceCard();
       case 'password':return _refundPwdCard();
@@ -4396,5 +4401,270 @@ class _CdCardState extends State<_CdCard> {
       const Text('副屏只读显示，顾客无法操作收银数据；退出登录或重启后按上面的开关自动恢复。',
           style: TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
     ]));
+  }
+}
+
+/// KDS 厨显设置（v3.3.299，仅餐饮版）
+///
+/// 商米 KDS 是安卓 App，苹果电脑装不了；这里让桌面端（Mac / Windows）本机直接当厨显屏。
+/// 配置按本机保存（厨显通常是厨房里单独一台机器），不随登录账号走。
+class _KdsCard extends StatefulWidget {
+  const _KdsCard();
+
+  @override
+  State<_KdsCard> createState() => _KdsCardState();
+}
+
+class _KdsCardState extends State<_KdsCard> {
+  KdsPrefs cfg = KdsPrefs();
+  bool loaded = false;
+  bool catsLoading = false;
+  bool catsFailed = false;
+  List<Map<String, dynamic>> cats = []; // 商户分类 [{id,title}]
+  final nameCtrl = TextEditingController();
+
+  static const _keepOptions = [10, 30, 60, 120];
+  static const _pollOptions = [3, 5, 10];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    nameCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final c = await KdsPrefs.load();
+    nameCtrl.text = c.name;
+    if (!mounted) return;
+    setState(() {
+      cfg = c;
+      loaded = true;
+    });
+    _loadCats();
+  }
+
+  Future<void> _loadCats() async {
+    setState(() {
+      catsLoading = true;
+      catsFailed = false;
+    });
+    try {
+      final l = await Api.goodsCats(Session.wenxunId);
+      if (!mounted) return;
+      setState(() {
+        catsLoading = false;
+        cats = l
+            .whereType<Map>()
+            .map((m) => <String, dynamic>{
+                  'id': int.tryParse('${m['id'] ?? 0}') ?? 0,
+                  'title': '${m['title'] ?? m['name'] ?? ''}',
+                })
+            .where((m) => m['id'] != 0 && '${m['title']}'.isNotEmpty)
+            .toList();
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        catsLoading = false;
+        catsFailed = true; // 拉不到分类不影响使用：不勾选=显示全部
+      });
+    }
+  }
+
+  Future<void> _commit() async {
+    cfg.name = nameCtrl.text.trim().isEmpty ? '后厨' : nameCtrl.text.trim();
+    await cfg.save();
+    if (mounted) setState(() {});
+  }
+
+  void _toggleCat(int id, bool on) {
+    final next = List<int>.from(cfg.cats);
+    if (on) {
+      if (!next.contains(id)) next.add(id);
+    } else {
+      next.remove(id);
+    }
+    cfg.cats = next;
+    _commit();
+  }
+
+  Future<void> _open() async {
+    if (!cfg.enabled) {
+      toast(context, '请先打开「启用本机厨显」', error: true);
+      return;
+    }
+    await _commit(); // 站点名等未保存的改动先落盘
+    if (!mounted) return;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => KdsPage(prefs: cfg)));
+  }
+
+  Widget _chip(String text, bool active, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(9),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        margin: const EdgeInsets.only(right: 8, bottom: 8),
+        decoration: BoxDecoration(
+          color: active ? PosTheme.accent.withOpacity(0.1) : const Color(0xFFF7F8FA),
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: active ? PosTheme.accent : PosTheme.line, width: active ? 1.6 : 1),
+        ),
+        child: Text(text,
+            style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                color: active ? PosTheme.accent : PosTheme.textSub)),
+      ),
+    );
+  }
+
+  Widget _label(String text) =>
+      Text(text, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: PosTheme.textMain));
+
+  Widget _hint(String text) =>
+      Padding(padding: const EdgeInsets.only(top: 3), child: Text(text, style: const TextStyle(fontSize: 11.5, color: PosTheme.textHint)));
+
+  Widget _switchRow(String title, String desc, bool value, ValueChanged<bool> onChanged) {
+    return Row(children: [
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: PosTheme.textMain)),
+          Text(desc, style: const TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
+        ]),
+      ),
+      Switch(value: value, activeColor: PosTheme.accent, onChanged: onChanged),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!loaded) {
+      return const AppCard(child: SizedBox(height: 120, child: Center(child: CircularProgressIndicator())));
+    }
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(color: PosTheme.accent.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+            child: const Icon(Icons.tv_outlined, size: 20, color: PosTheme.accent),
+          ),
+          const SizedBox(width: 10),
+          const Text('KDS 厨显（厨房显示屏）', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+        ]),
+        const SizedBox(height: 6),
+        const Text(
+            '商米 KDS 是安卓 App，苹果电脑装不了。开启后本机（Mac / Windows）就是厨显屏：收银端点「传后厨」，菜品自动出现在厨显上；后厨点菜品依次推进「待制作 → 制作中 → 已出品」，与收银端「划菜」互通，退菜自动消失，结账后整桌下线。',
+            style: TextStyle(fontSize: 12, color: PosTheme.textHint)),
+        const SizedBox(height: 14),
+
+        _switchRow('启用本机厨显', '打开厨显屏的总开关；关掉后「打开厨显屏」按钮不可用', cfg.enabled,
+            (v) {
+          cfg.enabled = v;
+          _commit();
+        }),
+        const SizedBox(height: 8),
+
+        // 站点名
+        Row(children: [
+          SizedBox(
+            width: 220,
+            child: PosField(
+              controller: nameCtrl,
+              compact: true,
+              label: '站点名',
+              icon: Icons.storefront_outlined,
+              hint: '如：后厨 / 凉菜间',
+              maxLength: 12,
+              onChanged: (_) => _commit(),
+            ),
+          ),
+        ]),
+        _hint('显示在厨显左上角；一个厨房用多台厨显时用来区分（如「炒锅」「凉菜」）。'),
+        const SizedBox(height: 12),
+
+        // 分类多选
+        _label('本屏显示的分类'),
+        _hint('不勾 = 显示全部。多个档口各一台厨显时，各勾各的分类，互不干扰。'),
+        const SizedBox(height: 8),
+        Wrap(children: [
+          _chip('全部', cfg.cats.isEmpty, () {
+            cfg.cats = <int>[];
+            _commit();
+          }),
+          if (catsLoading)
+            const Padding(
+              padding: EdgeInsets.all(10),
+              child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+            )
+          else ...[
+            for (final c in cats)
+              _chip('${c['title']}', cfg.cats.contains(c['id'] as int), () => _toggleCat(c['id'] as int, !cfg.cats.contains(c['id'] as int))),
+            if (catsFailed)
+              TextButton.icon(
+                onPressed: _loadCats,
+                icon: const Icon(Icons.refresh, size: 15),
+                label: const Text('分类加载失败，重试'),
+              ),
+          ],
+        ]),
+        const SizedBox(height: 6),
+
+        // 整单出品后停留
+        _label('整单出品后继续显示'),
+        _hint('一桌菜全部出品后，卡片变暗再停留一段时间，方便后厨回看；超时自动下线。'),
+        const SizedBox(height: 8),
+        Wrap(children: [
+          for (final m in _keepOptions)
+            _chip('$m 分钟', cfg.keepMin == m, () {
+              cfg.keepMin = m;
+              _commit();
+            }),
+        ]),
+        const SizedBox(height: 6),
+
+        // 刷新间隔
+        _label('刷新间隔'),
+        _hint('厨显多久向服务器拉一次新菜；网络差可调大。'),
+        const SizedBox(height: 8),
+        Wrap(children: [
+          for (final s in _pollOptions)
+            _chip('$s 秒', cfg.pollSec == s, () {
+              cfg.pollSec = s;
+              _commit();
+            }),
+        ]),
+        const SizedBox(height: 6),
+
+        _switchRow('新桌台提示音', '有桌台传后厨时响一声，卡片边框闪烁 20 秒', cfg.sound, (v) {
+          cfg.sound = v;
+          _commit();
+        }),
+        const SizedBox(height: 12),
+
+        SizedBox(
+          width: double.infinity,
+          height: 50,
+          child: FilledButton.icon(
+            onPressed: cfg.enabled ? _open : null,
+            style: FilledButton.styleFrom(backgroundColor: PosTheme.accent, foregroundColor: Colors.white),
+            icon: const Icon(Icons.tv, size: 19),
+            label: const Text('打开厨显屏（全屏）', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          ),
+        ),
+        const SizedBox(height: 10),
+        const Text('· 配置按本机保存，换账号登录不受影响；厨显页右上角「退出厨显」或返回键回到收银界面\n'
+            '· 需配合后端补丁 tp8-kds-1205v1；未部署时厨显页会提示「连接中断」',
+            style: TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
+      ]),
+    );
   }
 }
