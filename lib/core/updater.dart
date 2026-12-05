@@ -157,11 +157,15 @@ class Updater {
       const silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART '
           '/CLOSEAPPLICATIONS /RESTARTAPPLICATIONS';
       // ping 延迟 ~2 秒（timeout 在无控制台的 detached 进程里因 stdin 重定向会立即报错退出）
-      Process.start(
-        'cmd',
-        ['/c', 'ping -n 3 127.0.0.1 >nul & start "" "$path" $silent'],
-        mode: ProcessStartMode.detached,
-      ).catchError((_) {});
+      Future<void>(() async {
+        try {
+          await Process.start(
+            'cmd',
+            ['/c', 'ping -n 3 127.0.0.1 >nul & start "" "$path" $silent'],
+            mode: ProcessStartMode.detached,
+          );
+        } catch (_) {}
+      });
       await Future.delayed(const Duration(milliseconds: 300));
       exit(0);
     } else if (Platform.isMacOS) {

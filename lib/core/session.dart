@@ -20,6 +20,10 @@ class Session {
   static List<int>? kdsCats;
   static bool get hasKdsPerm => kdsCats != null;
 
+  /// KDS 站点名称（v3.3.301，wx_renyuan.kds_name）：小程序员工管理里输入，
+  /// 厨显顶部动态显示；空 = 默认「后厨」（店长等无 kds_cats 的账号也是空）
+  static String kdsName = '';
+
   static List<int>? _parseKdsCats(String raw) {
     final s = raw.trim();
     if (s.isEmpty) return <int>[]; // 空串 = 全部分类
@@ -53,6 +57,7 @@ class Session {
       vipadd = va == 'true' || va == '1';
       final rawKds = p.get('kds_cats');
       kdsCats = rawKds == null ? null : _parseKdsCats('$rawKds');
+      kdsName = '${p.get('kds_name') ?? ''}';
     } catch (_) {
       // 缓存损坏时按未登录处理，不影响启动
     }
@@ -77,6 +82,7 @@ class Session {
     } else {
       kdsCats = _parseKdsCats('$kdsRaw');
     }
+    kdsName = (data['kds_name'] ?? '').toString();
 
     final p = await SharedPreferences.getInstance();
     await p.setString('token', token);
@@ -97,6 +103,7 @@ class Session {
     } else {
       await p.setString('kds_cats', kdsCats!.join(','));
     }
+    await p.setString('kds_name', kdsName);
   }
 
   /// 更新商户 logo（登录返回/云端拉取共用），同步内存与持久化
@@ -120,6 +127,7 @@ class Session {
     hangye = 1;
     vipadd = false;
     kdsCats = null;
+    kdsName = '';
     // 只删登录相关的键：绝不能 p.clear()——那会把本机配置（称重设备、
     // USB/蓝牙打印机、钱箱、主题、显示设置…）一起抹掉，收银员换班退出后
     // 又要重新设置一遍。见 v3.3.209 修复。
@@ -127,7 +135,7 @@ class Session {
     for (final k in const [
       'token', 'wenxun_id', 'shop_name', 'shop_phone', 'logo',
       'staff_id', 'staff_name', 'role_id', 'role_name',
-      'hangye', 'vipadd', 'kds_cats',
+      'hangye', 'vipadd', 'kds_cats', 'kds_name',
     ]) {
       await p.remove(k);
     }

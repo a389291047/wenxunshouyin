@@ -1390,7 +1390,6 @@ class _TableBillDialogState extends State<_TableBillDialog> {
   Timer? _outTimer;
   List _kdsOuts = []; // 缺货行 [{item_id,title,qty,...}]
   Set<int> _seenOutIds = {}; // 已弹过提示的明细 id（红条常驻，提示音只弹一次）
-  Set<int> _guqingIds = {}; // 估清商品 id（v3.3.299h，厨显标记 → 点菜网格置灰）
   int catId = 0; // 0=全部（v3.3.274 默认显示所有商品），>0 为具体分类 id
   Map? vip; // 结账选中的会员（会员余额支付用）
   double _vipDisc = 10; // 会员等级折扣（v3.3.289）：10=不打折
@@ -1499,14 +1498,6 @@ class _TableBillDialogState extends State<_TableBillDialog> {
       final d = r['data'];
       final list = (d is Map ? d['list'] : null) as List? ?? const [];
       final fresh = list.whereType<Map>().toList();
-      // 估清商品 id（v3.3.299h）：10 秒内同步到点菜网格（厨显标估清 → 这道菜点不了）
-      final gq = <int>{};
-      if (d is Map && d['guqing_ids'] is List) {
-        for (final e in (d['guqing_ids'] as List)) {
-          final id = int.tryParse('$e') ?? 0;
-          if (id > 0) gq.add(id);
-        }
-      }
       // 新到的缺货反馈弹一次提示（红条常驻直到退菜）
       final news = fresh.where((e) => !_seenOutIds.contains(int.tryParse('${e['item_id']}') ?? 0)).toList();
       if (news.isNotEmpty && _seenOutIds.isNotEmpty && mounted) {
@@ -1521,7 +1512,6 @@ class _TableBillDialogState extends State<_TableBillDialog> {
       }
       setState(() {
         _kdsOuts = fresh;
-        _guqingIds = gq;
         for (final e in fresh) {
           final id = int.tryParse('${e['item_id']}') ?? 0;
           if (id > 0) _seenOutIds.add(id);
@@ -1781,11 +1771,6 @@ class _TableBillDialogState extends State<_TableBillDialog> {
   bool _hasSpecs(Map g) => g['specs'] is List && (g['specs'] as List).isNotEmpty;
 
   Future<void> _addDish(Map g, {String note = ''}) async {
-    // 估清拦截（v3.3.299h）：后厨在厨显标记估清的商品点不了（双保险：卡片已置灰）
-    if (_guqingIds.contains(int.tryParse('${g['id']}') ?? 0)) {
-      toast(context, '「${g['title']}」已估清，请换其他菜品', error: true);
-      return;
-    }
     // 多规格菜品：先弹规格选择（零售同款交互），选中后按规格行加菜
     // canyin 老版后端不带 specs：先查 /api/goods/sku 兜底（v3.3.252），新版直通零开销
     if (await ensureDiningSpecs(g)) {
@@ -2872,7 +2857,6 @@ class _TableBillDialogState extends State<_TableBillDialog> {
             itemCount: list.length,
             itemBuilder: (_, i) {
               final g = list[i];
-              final guqing = _guqingIds.contains(int.tryParse('${g['id']}') ?? 0); // 估清置灰（v3.3.299h）
               return Material(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(12),
@@ -2880,9 +2864,7 @@ class _TableBillDialogState extends State<_TableBillDialog> {
                   borderRadius: BorderRadius.circular(12),
                   onTap: () => _addDish(g),
                   onLongPress: () => _addDishWithNote(g), // 长按=带做法备注点菜
-                  child: Opacity(
-                    opacity: guqing ? 0.42 : 1,
-                    child: Container(
+                  child: Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: PosTheme.line)),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -2891,17 +2873,6 @@ class _TableBillDialogState extends State<_TableBillDialog> {
                           borderRadius: BorderRadius.circular(8),
                           child: RetailGoodsImage(urls: _dishImgUrls(g)),
                         )),
-                        // 估清角标（v3.3.299h）：厨显标估清 → 这道菜点不了
-                        if (guqing)
-                          Positioned.fill(child: ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: Container(color: Colors.white.withValues(alpha: 0.35), alignment: Alignment.center,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(color: const Color(0xFFB91C1C), borderRadius: BorderRadius.circular(7)),
-                                  child: const Text('已估清', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Colors.white)),
-                                )),
-                          )),
                         // 会员价角标（v3.3.289）：面板已选会员且等级有折扣时显示
                         if (vip != null && _vipDiscOn && _dishVipPrice(g) != (double.tryParse('${g['amount'] ?? g['price']}') ?? 0))
                           Positioned(
@@ -2949,7 +2920,6 @@ class _TableBillDialogState extends State<_TableBillDialog> {
                         ]);
                       }),
                     ]),
-                  ),
                   ),
                 ),
               );

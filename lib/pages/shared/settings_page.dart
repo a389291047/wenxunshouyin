@@ -822,200 +822,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// KDS 厨显权限卡：给员工账号开 KDS 权限并指定本账号在厨显上看哪些分类。
   /// 有 KDS 权限的账号登录后不进收银台，直接全屏进厨显（多档口各给各的账号配分类）。
-  Widget _staffKdsCard() {
-    return AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _sectionTitle(Icons.badge_outlined, 'KDS 厨显权限'),
-      const SizedBox(height: 4),
-      Text('给员工账号开启 KDS 权限后，该账号登录收银软件不进收银台，直接全屏进厨房显示屏，且只显示勾选的分类——多档口各给各的账号配（如「炒锅」账号勾热菜、「凉菜间」账号勾凉菜）。不勾分类 = 显示全部。优先级高于「KDS厨显」里本机勾选的分类。',
-          style: const TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
-      const SizedBox(height: 12),
-      if (staffLoading)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 14),
-          child: Center(child: SizedBox(
-            width: 22, height: 22,
-            child: CircularProgressIndicator(strokeWidth: 2.4, color: PosTheme.accent),
-          )),
-        )
-      else if (staffs.isEmpty)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Text('暂无员工，请先在「收银员管理」中添加',
-              style: const TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
-        )
-      else
-        ...staffs.map(_staffKdsRow),
-    ]));
-  }
-
-  /// 解析 kds_cats：null=无权限 ''=全部 [ids]=指定
-  (bool, List<int>) _parseStaffKds(Map<String, dynamic> s) {
-    final v = s['kds_cats'];
-    if (v == null) return (false, <int>[]);
-    final raw = '$v';
-    if (raw.trim().isEmpty) return (true, <int>[]);
-    return (true, raw.split(',').map((e) => int.tryParse(e.trim())).whereType<int>().toList());
-  }
-
-  Widget _staffKdsRow(Map<String, dynamic> s) {
-    final (on, cats) = _parseStaffKds(s);
-    final name = '${s['renyuan'] ?? ''}';
-    final status = !on
-        ? ('未开启', const Color(0xFFFDF3E7), const Color(0xFFD07B1F))
-        : (cats.isEmpty ? '全部分类' : '指定 ${cats.length} 个分类', const Color(0xFFEAF7EE), const Color(0xFF2E9E5B));
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: BoxDecoration(
-        color: PosTheme.bg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: PosTheme.line),
-      ),
-      child: Row(children: [
-        Container(
-          width: 34, height: 34,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: PosTheme.accent.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(17),
-          ),
-          child: Text(name.isEmpty ? '?' : name.characters.first,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: PosTheme.accent)),
-        ),
-        const SizedBox(width: 10),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 1),
-          Text('${s['role_name'] ?? ''} · ${s['phone'] ?? ''}',
-              style: const TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
-        ])),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: status.$2,
-            borderRadius: BorderRadius.circular(7),
-          ),
-          child: Text(status.$1,
-              style: TextStyle(fontSize: 11, color: status.$3, fontWeight: FontWeight.w600)),
-        ),
-        const SizedBox(width: 10),
-        SizedBox(
-          width: 92,
-          child: BigButton(on ? '修改' : '开启 KDS', onTap: () => _editStaffKds(s),
-              color: const Color(0xFFF2F3F7), textColor: PosTheme.textSub, height: 40),
-        ),
-      ]),
-    );
-  }
-
-  /// KDS 权限设置弹窗：开关 + 分类多选（空勾 = 全部分类）
-  Future<void> _editStaffKds(Map<String, dynamic> s) async {
-    final name = '${s['renyuan'] ?? ''}';
-    final (on0, cats0) = _parseStaffKds(s);
-    var on = on0;
-    var cats = List<int>.from(cats0);
-    List<Map<String, dynamic>> allCats = [];
-    try {
-      final l = await Api.goodsCats(Session.wenxunId);
-      allCats = l
-          .whereType<Map>()
-          .map((m) => <String, dynamic>{
-                'id': int.tryParse('${m['id'] ?? 0}') ?? 0,
-                'title': '${m['title'] ?? m['name'] ?? ''}',
-              })
-          .where((m) => m['id'] != 0 && '${m['title']}'.isNotEmpty)
-          .toList();
-    } catch (_) {
-      // 拉不到分类也能设置「全部」；指定分类时给提示
-    }
-
-    Widget chip(String text, bool active, VoidCallback onTap) {
-      return InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(9),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-          margin: const EdgeInsets.only(right: 8, bottom: 8),
-          decoration: BoxDecoration(
-            color: active ? PosTheme.accent.withOpacity(0.1) : const Color(0xFFF7F8FA),
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: active ? PosTheme.accent : PosTheme.line, width: active ? 1.6 : 1),
-          ),
-          child: Text(text,
-              style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                  color: active ? PosTheme.accent : PosTheme.textSub)),
-        ),
-      );
-    }
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dctx) => StatefulBuilder(builder: (dctx, setD) {
-        return AlertDialog(
-          title: Text('KDS 厨显权限 · $name', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-          content: SizedBox(
-            width: 420,
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('开启后该账号登录直接进厨显；不勾任何分类 = 显示全部分类。',
-                  style: const TextStyle(fontSize: 12, color: PosTheme.textHint)),
-              const SizedBox(height: 12),
-              Row(children: [
-                Expanded(child: Text('启用 KDS 权限',
-                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))),
-                Switch(value: on, activeColor: PosTheme.accent, onChanged: (v) => setD(() => on = v)),
-              ]),
-              if (on) ...[
-                const SizedBox(height: 4),
-                Wrap(children: [
-                  chip('全部', cats.isEmpty, () => setD(() => cats = <int>[])),
-                  for (final c in allCats)
-                    chip('${c['title']}', cats.contains(c['id'] as int), () {
-                      setD(() {
-                        final id = c['id'] as int;
-                        if (cats.contains(id)) {
-                          cats.remove(id);
-                        } else {
-                          cats.add(id);
-                        }
-                      });
-                    }),
-                ]),
-                if (allCats.isEmpty)
-                  const Text('分类列表加载失败，可先选「全部」或稍后重试。',
-                      style: TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
-              ],
-            ]),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(dctx, true), child: const Text('保存')),
-          ],
-        );
-      }),
-    );
-    if (ok != true || !mounted) return;
-    loadingDialog(context, '保存中…');
-    try {
-      final kds = !on ? '' : (cats.isEmpty ? 'all' : cats.join(','));
-      final r = await Api.setStaffKds(staffId: int.tryParse('${s['id']}') ?? 0, kds: kds);
-      if (!mounted) return;
-      Navigator.pop(context);
-      if ('${r['code']}' == '200') {
-        toast(context, on ? '$name 的 KDS 厨显权限已更新' : '$name 已关闭 KDS 权限');
-        _loadStaffs();
-      } else {
-        toast(context, '${r['msg'] ?? '保存失败'}', error: true);
-      }
-    } on ApiError catch (e) {
-      if (mounted) Navigator.pop(context);
-      if (mounted) toast(context, e.message, error: true);
-    }
-  }
-
-  /// 单台云打印机绑定配置弹窗（v3.3.124，仅餐饮版）：
-  /// 出票角色（前台单/后厨单/不参与）+ 每台独立的出票方式 + 后厨分类分工 + 兜底双打
   Future<void> _showPrinterCfgDialog(Map p) async {
     final code = '${p['machine_code']}';
     final old = printerCfgs[code];
@@ -2206,7 +2012,6 @@ class _SettingsPageState extends State<SettingsPage> {
     {'key': 'receipt',  'icon': Icons.receipt_long_outlined,'label': '小票打印设置'},
     {'key': 'zuofa',    'icon': Icons.restaurant_menu,      'label': '常用做法'},
     {'key': 'kds',      'icon': Icons.tv_outlined,           'label': 'KDS厨显'},
-    {'key': 'kdsp',     'icon': Icons.badge_outlined,        'label': 'KDS权限'},
     {'key': 'scale',    'icon': Icons.scale_outlined,        'label': '称重设备'},
     {'key': 'voice',    'icon': Icons.volume_up_outlined,   'label': '语音播报'},
     {'key': 'password', 'icon': Icons.lock_outline,         'label': '权限密码'},
@@ -2224,7 +2029,6 @@ class _SettingsPageState extends State<SettingsPage> {
       if (it['key'] == 'drawer' && !CashDrawer.supported) continue;   // 钱箱仅 Windows / Android
       if (it['key'] == 'zuofa' && Session.hangye != 2) continue;      // 常用做法仅餐饮版
       if (it['key'] == 'kds' && Session.hangye != 2) continue;        // KDS 厨显仅餐饮版（v3.3.299）
-      if (it['key'] == 'kdsp' && (Session.hangye != 2 || Session.isCashierOnly)) continue; // KDS 权限：餐饮版+商户（v3.3.299c）
       if (it['key'] == 'scale' && !ScaleSupport.canUseScale) continue; // 苹果端不接秤，只手输重量
       if (it['key'] == 'cd' && !(Platform.isWindows || Platform.isAndroid)) continue; // 副屏客显：Windows / 安卓（v3.3.212）
       list.add(it);
@@ -2243,7 +2047,6 @@ class _SettingsPageState extends State<SettingsPage> {
       case 'receipt': return _printPrefsCard();
       case 'zuofa':   return _zuofaCard();
       case 'kds':     return const _KdsCard();
-      case 'kdsp':    return _staffKdsCard();
       case 'scale':   return const _ScaleCard();
       case 'voice':   return _voiceCard();
       case 'password':return _refundPwdCard();
@@ -4617,13 +4420,8 @@ class _KdsCard extends StatefulWidget {
 class _KdsCardState extends State<_KdsCard> {
   KdsPrefs cfg = KdsPrefs();
   bool loaded = false;
-  bool catsLoading = false;
-  bool catsFailed = false;
-  List<Map<String, dynamic>> cats = []; // 商户分类 [{id,title}]
-  final nameCtrl = TextEditingController();
-
-  static const _keepOptions = [10, 30, 60, 120];
-  static const _pollOptions = [3, 5, 10];
+  bool staffLoading = false;
+  List<Map<String, dynamic>> staffs = [];
 
   @override
   void initState() {
@@ -4631,66 +4429,56 @@ class _KdsCardState extends State<_KdsCard> {
     _load();
   }
 
-  @override
-  void dispose() {
-    nameCtrl.dispose();
-    super.dispose();
-  }
-
   Future<void> _load() async {
     final c = await KdsPrefs.load();
-    nameCtrl.text = c.name;
     if (!mounted) return;
     setState(() {
       cfg = c;
       loaded = true;
     });
-    _loadCats();
+    _loadStaffs();
   }
 
-  Future<void> _loadCats() async {
-    setState(() {
-      catsLoading = true;
-      catsFailed = false;
-    });
+  Future<void> _loadStaffs() async {
+    if (Session.isCashierOnly) return; // 收银员登录看不到员工开关
+    setState(() => staffLoading = true);
     try {
-      final l = await Api.goodsCats(Session.wenxunId);
+      final list = await Api.staffList();
       if (!mounted) return;
       setState(() {
-        catsLoading = false;
-        cats = l
-            .whereType<Map>()
-            .map((m) => <String, dynamic>{
-                  'id': int.tryParse('${m['id'] ?? 0}') ?? 0,
-                  'title': '${m['title'] ?? m['name'] ?? ''}',
-                })
-            .where((m) => m['id'] != 0 && '${m['title']}'.isNotEmpty)
-            .toList();
+        staffs = list.cast<Map<String, dynamic>>();
+        staffLoading = false;
       });
     } catch (_) {
+      if (mounted) setState(() => staffLoading = false);
+    }
+  }
+
+  /// 收银员 KDS 厨显开关（v3.3.300）：开 = 全部分类直进厨显；关 = 登录进收银台。
+  /// 精细分档（指定分类）在小程序「员工管理」里配，桌面这里只做快捷开关
+  Future<void> _toggleStaff(Map<String, dynamic> s, bool on) async {
+    final name = '${s['renyuan'] ?? ''}';
+    loadingDialog(context, '保存中…');
+    try {
+      final r = await Api.setStaffKds(staffId: int.tryParse('${s['id']}') ?? 0, kds: on ? 'all' : '');
       if (!mounted) return;
-      setState(() {
-        catsLoading = false;
-        catsFailed = true; // 拉不到分类不影响使用：不勾选=显示全部
-      });
+      Navigator.pop(context);
+      if ('${r['code']}' == '200') {
+        toast(context, on ? '$name 已开启厨显' : '$name 已关闭厨显');
+      } else {
+        toast(context, '${r['msg'] ?? '保存失败'}', error: true);
+      }
+      _loadStaffs();
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      Navigator.pop(context);
+      toast(context, e.message, error: true);
     }
   }
 
   Future<void> _commit() async {
-    cfg.name = nameCtrl.text.trim().isEmpty ? '后厨' : nameCtrl.text.trim();
     await cfg.save();
     if (mounted) setState(() {});
-  }
-
-  void _toggleCat(int id, bool on) {
-    final next = List<int>.from(cfg.cats);
-    if (on) {
-      if (!next.contains(id)) next.add(id);
-    } else {
-      next.remove(id);
-    }
-    cfg.cats = next;
-    _commit();
   }
 
   Future<void> _open() async {
@@ -4698,45 +4486,15 @@ class _KdsCardState extends State<_KdsCard> {
       toast(context, '请先打开「启用本机厨显」', error: true);
       return;
     }
-    await _commit(); // 站点名等未保存的改动先落盘
+    await _commit();
     if (!mounted) return;
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => KdsPage(prefs: cfg)));
   }
 
-  Widget _chip(String text, bool active, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(9),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-        margin: const EdgeInsets.only(right: 8, bottom: 8),
-        decoration: BoxDecoration(
-          color: active ? PosTheme.accent.withOpacity(0.1) : const Color(0xFFF7F8FA),
-          borderRadius: BorderRadius.circular(9),
-          border: Border.all(color: active ? PosTheme.accent : PosTheme.line, width: active ? 1.6 : 1),
-        ),
-        child: Text(text,
-            style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                color: active ? PosTheme.accent : PosTheme.textSub)),
-      ),
-    );
-  }
-
-  Widget _label(String text) =>
-      Text(text, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: PosTheme.textMain));
-
-  Widget _hint(String text) =>
-      Padding(padding: const EdgeInsets.only(top: 3), child: Text(text, style: const TextStyle(fontSize: 11.5, color: PosTheme.textHint)));
-
-  Widget _switchRow(String title, String desc, bool value, ValueChanged<bool> onChanged) {
+  Widget _switchRow(String title, bool value, ValueChanged<bool> onChanged) {
     return Row(children: [
       Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: PosTheme.textMain)),
-          Text(desc, style: const TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
-        ]),
+        child: Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: PosTheme.textMain)),
       ),
       Switch(value: value, activeColor: PosTheme.accent, onChanged: onChanged),
     ]);
@@ -4759,100 +4517,38 @@ class _KdsCardState extends State<_KdsCard> {
           const SizedBox(width: 10),
           const Text('KDS 厨显（厨房显示屏）', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
         ]),
-        const SizedBox(height: 6),
-        const Text(
-            '商米 KDS 是安卓 App，苹果电脑装不了。开启后本机（Mac / Windows）就是厨显屏：收银端点「传后厨」，菜品自动出现在厨显上；后厨点菜品依次推进「待制作 → 制作中 → 已出品」，与收银端「划菜」互通；退菜以红色「已退」划线展示（后厨看得到，防止误退漏做），结账后整桌下线。右侧通知栏实时显示催菜 / 退菜 / 缺货；「估清管理」可把卖完的菜标记估清，收银端立即点不了。',
-            style: TextStyle(fontSize: 12, color: PosTheme.textHint)),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
 
-        _switchRow('启用本机厨显', '打开厨显屏的总开关；关掉后「打开厨显屏」按钮不可用', cfg.enabled,
-            (v) {
+        _switchRow('启用本机厨显', cfg.enabled, (v) {
           cfg.enabled = v;
           _commit();
         }),
-        const SizedBox(height: 8),
-
-        // 站点名
-        Row(children: [
-          SizedBox(
-            width: 220,
-            child: PosField(
-              controller: nameCtrl,
-              compact: true,
-              label: '站点名',
-              icon: Icons.storefront_outlined,
-              hint: '如：后厨 / 凉菜间',
-              maxLength: 12,
-              onChanged: (_) => _commit(),
-            ),
-          ),
-        ]),
-        _hint('显示在厨显左上角；一个厨房用多台厨显时用来区分（如「炒锅」「凉菜」）。'),
-        const SizedBox(height: 12),
-
-        // 分类多选
-        _label('本屏显示的分类'),
-        _hint('不勾 = 显示全部。多个档口各一台厨显时，各勾各的分类，互不干扰。'),
-        const SizedBox(height: 8),
-        Wrap(children: [
-          _chip('全部', cfg.cats.isEmpty, () {
-            cfg.cats = <int>[];
-            _commit();
-          }),
-          if (catsLoading)
-            const Padding(
-              padding: EdgeInsets.all(10),
-              child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-            )
-          else ...[
-            for (final c in cats)
-              _chip('${c['title']}', cfg.cats.contains(c['id'] as int), () => _toggleCat(c['id'] as int, !cfg.cats.contains(c['id'] as int))),
-            if (catsFailed)
-              TextButton.icon(
-                onPressed: _loadCats,
-                icon: const Icon(Icons.refresh, size: 15),
-                label: const Text('分类加载失败，重试'),
-              ),
-          ],
-        ]),
-        const SizedBox(height: 6),
-
-        // 整单出品后停留
-        _label('整单出品后继续显示'),
-        _hint('一桌菜全部出品后，卡片变暗再停留一段时间，方便后厨回看；超时自动下线。'),
-        const SizedBox(height: 8),
-        Wrap(children: [
-          for (final m in _keepOptions)
-            _chip('$m 分钟', cfg.keepMin == m, () {
-              cfg.keepMin = m;
-              _commit();
-            }),
-        ]),
-        const SizedBox(height: 6),
-
-        // 刷新间隔
-        _label('刷新间隔'),
-        _hint('厨显多久向服务器拉一次新菜；网络差可调大。'),
-        const SizedBox(height: 8),
-        Wrap(children: [
-          for (final s in _pollOptions)
-            _chip('$s 秒', cfg.pollSec == s, () {
-              cfg.pollSec = s;
-              _commit();
-            }),
-        ]),
-        const SizedBox(height: 6),
-
-        _switchRow('新桌台提示音', '有桌台传后厨时响一声，卡片边框闪烁 20 秒', cfg.sound, (v) {
-          cfg.sound = v;
-          _commit();
-        }),
-        const SizedBox(height: 8),
-        _switchRow('专用厨显模式', '勾选后这台机器登录员工账号不进收银台，直接全屏进厨显（重启/重新登录生效）', cfg.kdsOnly, (v) {
+        const SizedBox(height: 4),
+        _switchRow('专用厨显模式', cfg.kdsOnly, (v) {
           cfg.kdsOnly = v;
           _commit();
         }),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
+
+        // 收银员登录 KDS 厨显：每行一个员工，右侧开关（开 = 该账号登录直进厨显，全部分类）
+        if (!Session.isCashierOnly) ...[
+          const Text('收银员登录 KDS 厨显',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: PosTheme.textMain)),
+          const SizedBox(height: 8),
+          if (staffLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Center(child: SizedBox(
+                width: 20, height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2.4, color: PosTheme.accent),
+              )),
+            )
+          else if (staffs.isEmpty)
+            const Text('暂无员工', style: TextStyle(fontSize: 12.5, color: PosTheme.textHint))
+          else
+            ...staffs.map(_staffRow),
+          const SizedBox(height: 14),
+        ],
 
         SizedBox(
           width: double.infinity,
@@ -4864,12 +4560,41 @@ class _KdsCardState extends State<_KdsCard> {
             label: const Text('打开厨显屏（全屏）', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
           ),
         ),
-        const SizedBox(height: 10),
-        const Text('· 配置按本机保存，换账号登录不受影响；厨显页右上角「退出厨显」或返回键回到收银界面\n'
-            '· 多屏多档口：每台厨显机各装一份本软件、各自登录员工账号（同一商户任意员工账号均可），\n'
-            '   再各勾各的「本屏显示的分类」和站点名即可；机器间互不影响\n'
-            '· 需配合后端补丁 tp8-kds-1205v1；未部署时厨显页会提示「连接中断」',
-            style: TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
+      ]),
+    );
+  }
+
+  Widget _staffRow(Map<String, dynamic> s) {
+    final v = s['kds_cats'];
+    final on = v != null; // null=无权限 ''=全部 '1,3'=指定（小程序配），桌面开关只显示开/关
+    final name = '${s['renyuan'] ?? ''}';
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: PosTheme.bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: PosTheme.line),
+      ),
+      child: Row(children: [
+        Container(
+          width: 34, height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: PosTheme.accent.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(17),
+          ),
+          child: Text(name.isEmpty ? '?' : name.characters.first,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: PosTheme.accent)),
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: Text(name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
+        Text(on ? '开启' : '关闭',
+            style: TextStyle(
+                fontSize: 12.5, fontWeight: FontWeight.w700,
+                color: on ? const Color(0xFF2E9E5B) : PosTheme.textHint)),
+        const SizedBox(width: 8),
+        Switch(value: on, activeColor: PosTheme.accent, onChanged: (v) => _toggleStaff(s, v)),
       ]),
     );
   }

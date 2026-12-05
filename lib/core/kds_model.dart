@@ -121,9 +121,8 @@ class KdsOrder {
 class KdsSnapshot {
   final DateTime serverNow; // 服务端当前时间（按本机时间轴表达，用于抵消厨显机时钟偏差）
   final List<KdsOrder> orders;
-  final Set<int> guqingIds; // 估清商品 id（v3.3.299h，通知栏展示 + 收银端置灰）
 
-  KdsSnapshot({required this.serverNow, required this.orders, this.guqingIds = const {}});
+  KdsSnapshot({required this.serverNow, required this.orders});
 }
 
 abstract class KdsLogic {
@@ -144,8 +143,7 @@ abstract class KdsLogic {
         .map(KdsOrder.fromMap)
         .where((o) => o.items.isNotEmpty)
         .toList();
-    final guqing = ((d['guqing_ids'] ?? const []) as List).map(_toInt).where((i) => i > 0).toSet();
-    return KdsSnapshot(serverNow: now, orders: orders, guqingIds: guqing);
+    return KdsSnapshot(serverNow: now, orders: orders);
   }
 
   static int nextStatus(int s) => s >= KdsSt.done ? KdsSt.done : s + 1;
@@ -186,9 +184,11 @@ abstract class KdsLogic {
     return 0;
   }
 
-  /// 是否显示在某筛选页：整单出品超过停留时长的下线；各页签按"含该状态菜品"筛
+  /// 是否显示在某筛选页：整单出品超过停留时长的下线；各页签按"含该状态菜品"筛。
+  /// v3.3.300 硬上限：无论配置多少，出品满 24 小时必下线（防跨天卡片堆积，与后端口径一致）
   static bool visible(KdsOrder o, {required int filter, required DateTime serverNow, required int keepMin}) {
     if (o.allDone && doneMinutes(o, serverNow) >= keepMin) return false;
+    if (o.allDone && doneMinutes(o, serverNow) >= 1440) return false;
     switch (filter) {
       case 1:
         return o.hasStatus(KdsSt.pending);

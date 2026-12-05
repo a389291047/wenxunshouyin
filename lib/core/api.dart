@@ -1414,19 +1414,11 @@ class Api {
     });
   }
 
-  /// KDS 估清（v3.3.299h）：后厨在厨显标记商品卖完 → 收银端点菜网格置灰点不了。
-  /// on=1 估清 / 0 恢复；goodsIds 传商品 id 数组。服务端同步刷 update_time 触发商品缓存失效
-  static Future<Map<String, dynamic>> kdsGuqing({
-    required int wenxunId,
-    required List<int> goodsIds,
-    required bool on,
-  }) async {
-    return post('/api/kds/guqing', {
+  /// KDS 操作日志（v3.3.300）：出品/退回/缺货/恢复/催菜留痕，最新在前
+  static Future<Map<String, dynamic>> kdsLogs({required int wenxunId, int limit = 100}) async {
+    return post('/api/kds/logs', {
       'wenxun_id': wenxunId,
-      'goods_ids': goodsIds,
-      'on': on ? 1 : 0,
-      'operator_id': Session.staffId,
-      'operator_name': Session.staffName,
+      'limit': limit,
     });
   }
 

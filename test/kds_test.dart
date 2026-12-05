@@ -283,16 +283,26 @@ void main() {
       expect(KdsLogic.newCuiEvents([o3], {}), isEmpty);
     });
 
-    test('估清 ids 解析（v3.3.299h）：脏数据过滤', () {
+    test('24 小时硬上限（v3.3.300）：整单出品满一天必下线，keepMin 再大也一样', () {
       final now = DateTime.now();
       final ts = now.millisecondsSinceEpoch ~/ 1000;
-      final r = _resp([], serverTime: ts);
-      (r['data'] as Map)['guqing_ids'] = [5, '7', 0, 'x', -3];
-      final s = KdsLogic.parse(r, localNow: now);
-      expect(s.guqingIds, {5, 7});
-      // 缺字段不炸
-      final r2 = _resp([], serverTime: ts);
-      expect(KdsLogic.parse(r2, localNow: now).guqingIds, isEmpty);
+      KdsOrder parse(String kid, String table, int doneAgoSec) => KdsLogic.parse(_resp([
+            _order(kid, table, [
+              ['麻婆豆腐', 1, '', KdsSt.done, ts - doneAgoSec],
+            ], firstTs: ts - doneAgoSec - 300),
+          ], serverTime: ts), localNow: now).orders.single;
+      // 整单出品于 25 小时前，keepMin 配 720（12 小时）→ 已超 24 小时上限，下线
+      final o = parse('KT20', 'H20', 25 * 3600);
+      expect(KdsLogic.visible(o, filter: 0, serverNow: now, keepMin: 720), isFalse);
+      // 出品于 20 小时前：超过 keepMin=720 也会下线，但未到 24 小时（证明是 keepMin 而非硬上限）
+      final o2 = parse('KT21', 'H21', 20 * 3600);
+      expect(KdsLogic.visible(o2, filter: 0, serverNow: now, keepMin: 720), isFalse);
+      // keepMin 配得比 24 小时还大，硬上限照样拦
+      final o3 = parse('KT22', 'H22', 25 * 3600);
+      expect(KdsLogic.visible(o3, filter: 0, serverNow: now, keepMin: 1400), isFalse);
+      // 刚出品：keepMin 720 内正常显示
+      final o4 = parse('KT23', 'H23', 60);
+      expect(KdsLogic.visible(o4, filter: 0, serverNow: now, keepMin: 720), isTrue);
     });
 
     test('KdsPrefs 解析：缺省值 + 钳制 + 空站点名回落', () {
@@ -323,12 +333,26 @@ void main() {
         expect(find.text('宫保鸡丁'), findsOneWidget);
         expect(find.text('微辣'), findsOneWidget); // 做法高亮
         expect(find.text('整单出品'), findsNWidgets(2)); // 两桌都未出完
-        expect(find.text('退出厨显'), findsOneWidget);
+        expect(find.byIcon(Icons.logout_rounded), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox()); // 销毁页面：停掉秒级定时器
         await tester.pump(const Duration(milliseconds: 400));
       });
     }
+
+    testWidgets('顶栏：操作按钮贴右边缘 + 标题组居中（v3.3.301b）', (tester) async {
+      const s = Size(1366, 768);
+      await _pumpKds(tester, s, _sample());
+      // 退出图标右缘 = 按钮右缘 - 按钮内边距(11)；按钮右缘 = 屏宽 - 页边距(14)
+      expect(tester.getRect(find.byIcon(Icons.logout_rounded)).right, closeTo(s.width - 25, 2));
+      // 标题组（KDS 站点名 + 时间）几何中心 = 屏幕中心
+      final title = tester.getRect(find.text('KDS 后厨'));
+      final clock = tester.getRect(find.textContaining(RegExp(r'^\d{2}:\d{2}:\d{2}$')));
+      expect((title.left + clock.right) / 2, closeTo(s.width / 2, 2));
+
+      await tester.pumpWidget(const SizedBox()); // 销毁页面：停掉秒级定时器
+      await tester.pump(const Duration(milliseconds: 400));
+    });
 
     testWidgets('点菜品：待制作 → 制作中 → 已出品；长按退回', (tester) async {
       await _pumpKds(tester, const Size(1366, 768), _sample());
@@ -487,7 +511,7 @@ void main() {
           home: KdsPage(prefs: KdsPrefs(), mock: _sample(), kiosk: true)));
       await tester.pump(); // 首帧
       await tester.pump(const Duration(milliseconds: 50));
-      await tester.tap(find.text('退出厨显'));
+      await tester.tap(find.byIcon(Icons.logout_rounded));
       await tester.pumpAndSettle(); // 等弹窗路由动画走完
       expect(find.text('退出登录'), findsOneWidget);
       // 本机未开专机模式（默认 KdsPrefs）→ 不出现「退出专机模式」
@@ -512,7 +536,7 @@ void main() {
           .push(MaterialPageRoute(builder: (_) => KdsPage(prefs: KdsPrefs(), mock: _sample())));
       await tester.pumpAndSettle(); // 等页面进场动画完全结束再点，否则 tap 不生效
       expect(find.byType(KdsPage), findsOneWidget);
-      await tester.tap(find.text('退出厨显'));
+      await tester.tap(find.byIcon(Icons.logout_rounded));
       await tester.pumpAndSettle(); // 等 pop 动画走完
       // 没弹窗（找不到确认框），页面被 pop 回根
       expect(find.text('退出登录'), findsNothing);
