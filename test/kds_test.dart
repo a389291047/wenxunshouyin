@@ -318,7 +318,7 @@ void main() {
       expect(KdsPrefs().kdsOnly, false);
     });
 
-    testWidgets('专机模式退出厨显：弹窗两个选项，取消不退出', (tester) async {
+    testWidgets('专机模式退出厨显：弹确认框，取消不退出', (tester) async {
       tester.view.physicalSize = const Size(1366, 768);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -328,13 +328,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       await tester.tap(find.text('退出厨显'));
       await tester.pumpAndSettle(); // 等弹窗路由动画走完
-      expect(find.text('重新登录（仍进厨显）'), findsOneWidget);
-      expect(find.text('退出专机模式'), findsOneWidget);
+      expect(find.text('退出登录'), findsOneWidget);
+      // 本机未开专机模式（默认 KdsPrefs）→ 不出现「退出专机模式」
+      expect(find.text('退出专机模式'), findsNothing);
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
       // 取消后弹窗关闭，页面还在（桌台仍可见）
       expect(find.text('A01'), findsOneWidget);
-      expect(find.text('重新登录（仍进厨显）'), findsNothing);
+      expect(find.text('退出登录'), findsNothing);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 400));
@@ -353,7 +354,7 @@ void main() {
       await tester.tap(find.text('退出厨显'));
       await tester.pumpAndSettle(); // 等 pop 动画走完
       // 没弹窗（找不到确认框），页面被 pop 回根
-      expect(find.text('重新登录（仍进厨显）'), findsNothing);
+      expect(find.text('退出登录'), findsNothing);
       expect(find.byType(KdsPage), findsNothing);
       expect(find.text('根页面'), findsOneWidget);
 

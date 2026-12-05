@@ -23,8 +23,8 @@ import '../login_page.dart';
 /// 安卓商米 KDS 是独立 App，苹果电脑装不了；本页让 Mac / Windows 桌面端直接当厨显屏。
 ///
 /// [prefs] 外部传入配置（跳过读本地偏好）；[mock] 传入假数据时不走网络、不动窗口（测试用）。
-/// [kiosk] 专用厨显模式（v3.3.299b）：本机登录后直进本页；「退出厨显」改为退出登录，
-/// 可选择仅重新登录（仍进厨显）或关闭专机模式（下次登录进收银台）。
+/// [kiosk] 厨显专用进入（v3.3.299b/d）：登录直进本页（专机模式或账号有 KDS 权限）；
+/// 「退出厨显」= 退出登录回登录页；本机开了专机模式时额外可关掉专机模式。
 class KdsPage extends StatefulWidget {
   final KdsPrefs? prefs;
   final List<KdsOrder>? mock;
@@ -220,21 +220,25 @@ class _KdsPageState extends State<KdsPage> {
 
   void _onItemTap(KdsItem it) => _apply([it], KdsLogic.nextStatus(it.status));
 
-  /// 专用厨显模式的退出：清登录态回登录页，可顺带关闭专机模式
+  /// 厨显退出（v3.3.299d）：清登录态回登录页；本机开了专用厨显模式时
+  /// 额外提供「退出专机模式」（关掉 kdsOnly，下次登录进收银台）
   Future<void> _exitKiosk() async {
+    final cfg = await KdsPrefs.load();
+    if (!mounted) return;
     final act = await showDialog<String>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('退出厨显'),
-        content: const Text('这台机器是专用厨显，退出后需要重新登录。'),
+        content: Text(cfg.kdsOnly ? '这台机器是专用厨显，退出后需要重新登录。' : '退出后需要重新登录。'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
           TextButton(
               onPressed: () => Navigator.pop(context, 'relogin'),
-              child: const Text('重新登录（仍进厨显）')),
-          TextButton(
-              onPressed: () => Navigator.pop(context, 'exit'),
-              child: const Text('退出专机模式', style: TextStyle(color: Colors.red))),
+              child: const Text('退出登录')),
+          if (cfg.kdsOnly)
+            TextButton(
+                onPressed: () => Navigator.pop(context, 'exit'),
+                child: const Text('退出专机模式', style: TextStyle(color: Colors.red))),
         ],
       ),
     );
