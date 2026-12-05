@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'core/boot_log.dart';
 import 'core/customer_display.dart';
 import 'core/display_prefs.dart';
 import 'core/kds_prefs.dart';
@@ -21,11 +22,24 @@ import 'pages/shared/kds_page.dart';
 import 'pages/shell_page.dart';
 import 'ui/window_bar.dart';
 
+/// 启动黑匣子（v3.3.301b）：整个 main 跑在 guardZone 里，未捕获异常
+/// 全部落到 %APPDATA%\稳讯收银\boot.log，现场白屏发日志回来即可定位
 Future<void> main(List<String> args) async {
+  await runZonedGuarded<Future<void>>(() => _main(args), (e, s) async {
+    await BootLog.write('未捕获异常: $e\n$s');
+  });
+}
+
+Future<void> _main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  FlutterError.onError = (details) async {
+    await BootLog.write('FlutterError: ${details.exception}\n${details.stack}');
+  };
+  BootLog.write('== 启动 ==  args=$args');
 
   // 副屏（客显）：同一个 exe 的第二个实例，只跑客显界面，不做登录/更新检查
   if (args.contains('--customer-display')) {
+    await BootLog.write('客显实例进入 pos=${args.join(" ")}');
     final pos = args
         .firstWhere((a) => a.startsWith('--pos='), orElse: () => '--pos=screen2')
         .substring('--pos='.length);
@@ -33,10 +47,13 @@ Future<void> main(List<String> args) async {
     return;
   }
 
+  await BootLog.write('步骤1: Updater.init 前');
   await Updater.init(); // 在线更新：读取当前版本号（设置页显示/比较用）
   // v3.3.209：收银一体机是触摸屏，点输入框系统就弹虚拟键盘挡住半屏，
   // 启动时关掉「触摸键盘自动弹出」（HKCU，免管理员），扫码枪/实体键盘不受影响
+  await BootLog.write('步骤2: WinOsk.suppressAutoInvoke 前');
   await WinOsk.suppressAutoInvoke();
+  await BootLog.write('步骤3: 系统层初始化完成');
 
   // Android（商米等收银机）：全屏沉浸 + 跟随设备横竖屏
   if (Platform.isAndroid) {
@@ -50,6 +67,7 @@ Future<void> main(List<String> args) async {
   // 否则窗口先于 Flutter 首帧显示，Metal 渲染层无内容 → 黑屏
   if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
     await windowManager.ensureInitialized();
+    await BootLog.write('步骤4: windowManager 初始化完成');
     final windowOptions = WindowOptions(
       center: true,
       // 小屏收银机（1024×768）也要能正常显示，不再强制 1180 宽
@@ -61,26 +79,34 @@ Future<void> main(List<String> args) async {
       titleBarStyle: TitleBarStyle.hidden,
     );
     await windowManager.waitUntilReadyToShow(windowOptions, () async {
+      await BootLog.write('步骤5: waitUntilReadyToShow 回调进入');
       await Session.load();
+      await BootLog.write('步骤6: Session.load 完成 (token=${Session.token.isNotEmpty} kdsPerm=${Session.hasKdsPerm})');
       await DisplayPrefs.load(); // 显示自定义设置（整体字体缩放等，v3.3.193）
       await ThemePrefs.load();   // 主体风格配色方案（v3.3.194）
       await WindowPrefs.load();  // 全屏偏好（v3.3.209）
       await CustomerDisplay.load(); // 副屏偏好（v3.3.209）
       final kds = await KdsPrefs.load(); // 专用厨显模式（v3.3.299b）
+      await BootLog.write('步骤7: 偏好加载完成 kdsOnly=${kds.kdsOnly} enabled=${kds.enabled}');
       runApp(WenxunPosApp(
           loggedIn: Session.token.isNotEmpty && Session.wenxunId > 0,
           kdsCfg: kds));
+      await BootLog.write('步骤8: runApp 已调用');
       await windowManager.show();
+      await BootLog.write('步骤9: 窗口已显示');
       await windowManager.focus();
       if (WindowPrefs.fullscreen.value) {
         await windowManager.setFullScreen(true);
       }
       // 上次开着副屏就自动再开（收银机每天开机即用）
       if (Platform.isWindows && CustomerDisplay.enabled) {
+        await BootLog.write('步骤10: 副屏启动前');
         await CustomerDisplay.startServer();
         await CustomerDisplay.openWindow();
         _startCdHeartbeat();
+        await BootLog.write('步骤11: 副屏已启动');
       }
+      await BootLog.write('== 启动链路全部完成 ==');
     });
     return;
   }
