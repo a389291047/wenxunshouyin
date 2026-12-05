@@ -30,6 +30,29 @@ class _RetailOrdersPageState extends State<RetailOrdersPage> {
   final kwCtrl = TextEditingController(); // 搜索框控制器（数字键盘写入用，v3.3.276b）
   bool kbOpen = false; // 搜索数字键盘开合
 
+  // 手动分页（v3.3.296n，同会员页样式）：每页 10 条，底部分页按钮手动翻页，禁止自动加载
+  int page = 1;
+  static const pageSize = 10;
+
+  /// 当前筛选结果总页数
+  int get totalPages {
+    final n = filtered.length;
+    return n <= 0 ? 1 : (n + pageSize - 1) ~/ pageSize;
+  }
+
+  /// 当前页切片（页码越界时夹回最后一页）
+  List get paged {
+    var p = page;
+    final tp = totalPages;
+    if (p > tp) p = tp;
+    if (p < 1) p = 1;
+    final f = filtered;
+    final start = (p - 1) * pageSize;
+    if (start >= f.length) return f;
+    final end = start + pageSize;
+    return f.sublist(start, end > f.length ? f.length : end);
+  }
+
   /// 订单数据权限（v3.3.214）：收银员/服务员只能看当天，店长/商户主账号可看全部
   bool get canSeeAll => Session.canSeeAllOrders;
 
@@ -58,6 +81,9 @@ class _RetailOrdersPageState extends State<RetailOrdersPage> {
         if (!mounted) return;
         setState(() { all = r; loading = false; });
       }
+      // v3.3.296n：刷新后筛选结果变少时，页码越界夹回最后一页
+      final tp = totalPages;
+      if (page > tp) setState(() => page = tp);
       _ensureSelected();
     } on ApiError catch (e) {
       if (!mounted) return;
@@ -187,7 +213,7 @@ class _RetailOrdersPageState extends State<RetailOrdersPage> {
 
   /// 切换页签时清空选中，避免上一页签的行数据被下一页签的面板误用
   void _switchTab(int v) {
-    setState(() { tab = v; selected = null; kw = ''; kwCtrl.clear(); kbOpen = false; });
+    setState(() { tab = v; selected = null; kw = ''; kwCtrl.clear(); kbOpen = false; page = 1; });
     _load();
   }
 
@@ -204,7 +230,7 @@ class _RetailOrdersPageState extends State<RetailOrdersPage> {
   }
 
   void _switchFilter(void Function() fn) {
-    setState(fn);
+    setState(() { fn(); page = 1; }); // v3.3.296n：时间档变化回到第一页
     // v3.3.293f：时间档变化后数据按日期范围重新请求
     _load();
   }
@@ -266,7 +292,7 @@ class _RetailOrdersPageState extends State<RetailOrdersPage> {
                           cleanScan: true, // 支持扫码枪扫订单号搜索
                           hint: '搜索订单号 / 手机号 / 支付方式 / 金额',
                           icon: Icons.search,
-                          onChanged: (v) => setState(() { kw = v; _ensureSelected(); }),
+                          onChanged: (v) => setState(() { kw = v; page = 1; _ensureSelected(); }),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -287,11 +313,29 @@ class _RetailOrdersPageState extends State<RetailOrdersPage> {
                                     color: PosTheme.accent,
                                     child: ListView.builder(
                                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                      itemCount: f.length,
-                                      itemBuilder: (_, i) => _orderRow(f[i]),
+                                      itemCount: paged.length,
+                                      itemBuilder: (_, i) => _orderRow(paged[i]),
                                     ),
                                   ),
                   ),
+                  // 底部分页栏（v3.3.296n，同会员页样式）：每页 10 条，手动点击翻页
+                  if (!loading && f.isNotEmpty && totalPages > 1)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        IconButton.outlined(
+                            onPressed: page > 1 ? () => setState(() => page -= 1) : null,
+                            icon: const Icon(Icons.chevron_left, size: 20)),
+                        Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Text('$page / $totalPages 页 · 共 ${filtered.length} 单',
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                        ),
+                        IconButton.outlined(
+                            onPressed: page < totalPages ? () => setState(() => page += 1) : null,
+                            icon: const Icon(Icons.chevron_right, size: 20)),
+                      ]),
+                    ),
                 ]),
               ),
             ),
@@ -776,7 +820,7 @@ class _RetailOrdersPageState extends State<RetailOrdersPage> {
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
-    setState(() { kw = text; _ensureSelected(); });
+    setState(() { kw = text; page = 1; _ensureSelected(); });
   }
 
   void _kbInput(String ch) => _kbWrite(kwCtrl.text + ch);
