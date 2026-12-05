@@ -3013,9 +3013,9 @@ class _PayDialogState extends State<RetailPayDialog> {
     method = widget.defaultMethod ??
         (widget.methods.isNotEmpty ? widget.methods.first : null);
     if (method != null && method != '现金') mollenType = 0;
-    if (_isScan) {
+    if (_isScan || method == '抖音核销') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) codeFocus.requestFocus();
+        if (mounted) (method == '抖音核销' ? dyFocus : codeFocus).requestFocus();
       });
     }
   }
@@ -3509,6 +3509,9 @@ class _PayDialogState extends State<RetailPayDialog> {
         // 组合支付扫码阶段同样保持付款码输入框焦点（扫码枪）
         if ((_isScan || (comboMode && comboScanIdx >= 0)) && phase == 'input') {
           codeFocus.requestFocus();
+        } else if (method == '抖音核销' && phase == 'input' && !dyBusy) {
+          // v3.3.296l：抖音核销与扫码收款同款——点空白处焦点还给券码输入框，扫码枪不失焦
+          dyFocus.requestFocus();
         }
       },
       child: Dialog(
@@ -4133,7 +4136,11 @@ class _PayDialogState extends State<RetailPayDialog> {
       errorMsg = '';
       if (m != '现金') mollenType = 0;
     });
-    if (_isScan) codeFocus.requestFocus();
+    if (_isScan) {
+      codeFocus.requestFocus();
+    } else if (m == '抖音核销') {
+      dyFocus.requestFocus();
+    }
   }
 
   /// 扫码收款品牌图标（v3.3.251）：微信/支付宝/云闪付/抖音，星驿付付款码自动识别渠道
