@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'core/customer_display.dart';
 import 'core/display_prefs.dart';
+import 'core/kds_prefs.dart';
 import 'core/session.dart';
 import 'core/theme.dart';
 import 'core/theme_prefs.dart';
@@ -16,6 +17,7 @@ import 'core/win_osk.dart';
 import 'core/window_prefs.dart';
 import 'pages/customer_screen_page.dart';
 import 'pages/login_page.dart';
+import 'pages/shared/kds_page.dart';
 import 'pages/shell_page.dart';
 import 'ui/window_bar.dart';
 
@@ -64,8 +66,10 @@ Future<void> main(List<String> args) async {
       await ThemePrefs.load();   // 主体风格配色方案（v3.3.194）
       await WindowPrefs.load();  // 全屏偏好（v3.3.209）
       await CustomerDisplay.load(); // 副屏偏好（v3.3.209）
+      final kds = await KdsPrefs.load(); // 专用厨显模式（v3.3.299b）
       runApp(WenxunPosApp(
-          loggedIn: Session.token.isNotEmpty && Session.wenxunId > 0));
+          loggedIn: Session.token.isNotEmpty && Session.wenxunId > 0,
+          kdsCfg: kds));
       await windowManager.show();
       await windowManager.focus();
       if (WindowPrefs.fullscreen.value) {
@@ -86,8 +90,10 @@ Future<void> main(List<String> args) async {
   await ThemePrefs.load();
   await WindowPrefs.load();
   await CustomerDisplay.load();
-  runApp(
-      WenxunPosApp(loggedIn: Session.token.isNotEmpty && Session.wenxunId > 0));
+  final kds = await KdsPrefs.load(); // 专用厨显模式（v3.3.299b）
+  runApp(WenxunPosApp(
+      loggedIn: Session.token.isNotEmpty && Session.wenxunId > 0,
+      kdsCfg: kds));
 }
 
 /// 副屏心跳（v3.3.210）：购物车没变化时每 3 秒补发一次店名快照，
@@ -172,7 +178,8 @@ Future<void> _runCustomerScreen(String pos) async {
 
 class WenxunPosApp extends StatefulWidget {
   final bool loggedIn;
-  const WenxunPosApp({super.key, required this.loggedIn});
+  final KdsPrefs? kdsCfg; // 专用厨显模式（v3.3.299b）：非空且 kdsOnly 时登录后直进厨显
+  const WenxunPosApp({super.key, required this.loggedIn, this.kdsCfg});
   @override
   State<WenxunPosApp> createState() => _WenxunPosAppState();
 }
@@ -236,7 +243,11 @@ class _WenxunPosAppState extends State<WenxunPosApp> {
               ),
             );
           },
-          home: widget.loggedIn ? const ShellPage() : const LoginPage(),
+          home: widget.loggedIn
+              ? (widget.kdsCfg?.kdsOnly == true && widget.kdsCfg?.enabled == true
+                  ? KdsPage(kiosk: true, prefs: widget.kdsCfg)
+                  : const ShellPage())
+              : const LoginPage(),
         );
       },
     );

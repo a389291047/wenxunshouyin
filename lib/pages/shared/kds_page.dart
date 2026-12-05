@@ -10,6 +10,7 @@ import '../../core/kds_prefs.dart';
 import '../../core/session.dart';
 import '../../core/window_prefs.dart';
 import '../../ui/widgets.dart';
+import '../login_page.dart';
 
 /// KDS 厨房显示屏（v3.3.299）
 ///
@@ -22,11 +23,14 @@ import '../../ui/widgets.dart';
 /// 安卓商米 KDS 是独立 App，苹果电脑装不了；本页让 Mac / Windows 桌面端直接当厨显屏。
 ///
 /// [prefs] 外部传入配置（跳过读本地偏好）；[mock] 传入假数据时不走网络、不动窗口（测试用）。
+/// [kiosk] 专用厨显模式（v3.3.299b）：本机登录后直进本页；「退出厨显」改为退出登录，
+/// 可选择仅重新登录（仍进厨显）或关闭专机模式（下次登录进收银台）。
 class KdsPage extends StatefulWidget {
   final KdsPrefs? prefs;
   final List<KdsOrder>? mock;
+  final bool kiosk;
 
-  const KdsPage({super.key, this.prefs, this.mock});
+  const KdsPage({super.key, this.prefs, this.mock, this.kiosk = false});
 
   @override
   State<KdsPage> createState() => _KdsPageState();
@@ -212,6 +216,35 @@ class _KdsPageState extends State<KdsPage> {
 
   void _onItemTap(KdsItem it) => _apply([it], KdsLogic.nextStatus(it.status));
 
+  /// 专用厨显模式的退出：清登录态回登录页，可顺带关闭专机模式
+  Future<void> _exitKiosk() async {
+    final act = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('退出厨显'),
+        content: const Text('这台机器是专用厨显，退出后需要重新登录。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, 'relogin'),
+              child: const Text('重新登录（仍进厨显）')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, 'exit'),
+              child: const Text('退出专机模式', style: TextStyle(color: Colors.red))),
+        ],
+      ),
+    );
+    if (!mounted || act == null) return;
+    if (act == 'exit') {
+      final c = await KdsPrefs.load();
+      c.kdsOnly = false;
+      await c.save();
+    }
+    await Session.clear(); // 只清登录键，本机 kds_cfg（分类/站点名）保留
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
+  }
+
   void _onItemLong(KdsItem it) => _apply([it], KdsLogic.prevStatus(it.status));
 
   void _doneAll(KdsOrder o) =>
@@ -305,7 +338,8 @@ class _KdsPageState extends State<KdsPage> {
           const SizedBox(width: 16),
           _toolBtn(Icons.refresh, '刷新', _poll),
           const SizedBox(width: 8),
-          _toolBtn(Icons.logout, '退出厨显', () => Navigator.of(context).maybePop()),
+          _toolBtn(Icons.logout, '退出厨显',
+              widget.kiosk ? _exitKiosk : () => Navigator.of(context).maybePop()),
         ],
       ),
     );

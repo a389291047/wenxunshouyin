@@ -269,4 +269,63 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
     });
   });
+
+  group('专用厨显模式（v3.3.299b）', () {
+    test('KdsPrefs 序列化往返保留 kdsOnly', () {
+      final c = KdsPrefs(enabled: true, name: '烧腊档', cats: [3, 7], kdsOnly: true);
+      final j = c.toJson();
+      expect(j['kdsOnly'], true);
+      final back = KdsPrefs.fromJson(j);
+      expect(back.kdsOnly, true);
+      expect(back.enabled, true);
+      expect(back.name, '烧腊档');
+      expect(back.cats, [3, 7]);
+      // 默认值与旧配置（无 kdsOnly 键）回落 false
+      expect(KdsPrefs.fromJson({'name': '后厨'}).kdsOnly, false);
+      expect(KdsPrefs().kdsOnly, false);
+    });
+
+    testWidgets('专机模式退出厨显：弹窗两个选项，取消不退出', (tester) async {
+      tester.view.physicalSize = const Size(1366, 768);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+          home: KdsPage(prefs: KdsPrefs(), mock: _sample(), kiosk: true)));
+      await tester.pump(); // 首帧
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.text('退出厨显'));
+      await tester.pumpAndSettle(); // 等弹窗路由动画走完
+      expect(find.text('重新登录（仍进厨显）'), findsOneWidget);
+      expect(find.text('退出专机模式'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      // 取消后弹窗关闭，页面还在（桌台仍可见）
+      expect(find.text('A01'), findsOneWidget);
+      expect(find.text('重新登录（仍进厨显）'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 400));
+    });
+
+    testWidgets('非专机模式：退出厨显直接 pop，不弹窗', (tester) async {
+      tester.view.physicalSize = const Size(1366, 768);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      // 根页面放个标记，pop 回来能找到
+      await tester.pumpWidget(MaterialApp(home: const Scaffold(body: Text('根页面'))));
+      tester.state<NavigatorState>(find.byType(Navigator))
+          .push(MaterialPageRoute(builder: (_) => KdsPage(prefs: KdsPrefs(), mock: _sample())));
+      await tester.pumpAndSettle(); // 等页面进场动画完全结束再点，否则 tap 不生效
+      expect(find.byType(KdsPage), findsOneWidget);
+      await tester.tap(find.text('退出厨显'));
+      await tester.pumpAndSettle(); // 等 pop 动画走完
+      // 没弹窗（找不到确认框），页面被 pop 回根
+      expect(find.text('重新登录（仍进厨显）'), findsNothing);
+      expect(find.byType(KdsPage), findsNothing);
+      expect(find.text('根页面'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 400));
+    });
+  });
 }

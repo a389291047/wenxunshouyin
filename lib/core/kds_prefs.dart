@@ -15,6 +15,7 @@ class KdsPrefs {
   int keepMin; // 整单出品后继续显示多少分钟再下线
   int pollSec; // 轮询间隔（秒）
   bool sound; // 新桌台进来提示音
+  bool kdsOnly; // 专用厨显模式（v3.3.299b）：本机登录后不进收银台，直接进厨显
 
   KdsPrefs({
     this.enabled = false,
@@ -23,6 +24,7 @@ class KdsPrefs {
     this.keepMin = 30,
     this.pollSec = 5,
     this.sound = true,
+    this.kdsOnly = false,
   }) : cats = cats ?? <int>[];
 
   Map<String, dynamic> toJson() => {
@@ -32,6 +34,7 @@ class KdsPrefs {
         'keepMin': keepMin,
         'pollSec': pollSec,
         'sound': sound,
+        'kdsOnly': kdsOnly,
       };
 
   factory KdsPrefs.fromJson(Map<String, dynamic> j) {
@@ -46,6 +49,7 @@ class KdsPrefs {
       keepMin: ((int.tryParse('${j['keepMin'] ?? 30}') ?? 30)).clamp(1, 720),
       pollSec: ((int.tryParse('${j['pollSec'] ?? 5}') ?? 5)).clamp(2, 60),
       sound: j['sound'] != false,
+      kdsOnly: j['kdsOnly'] == true,
     );
   }
 

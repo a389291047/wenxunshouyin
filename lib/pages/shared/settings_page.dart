@@ -4648,6 +4648,11 @@ class _KdsCardState extends State<_KdsCard> {
           cfg.sound = v;
           _commit();
         }),
+        const SizedBox(height: 8),
+        _switchRow('专用厨显模式', '勾选后这台机器登录员工账号不进收银台，直接全屏进厨显（重启/重新登录生效）', cfg.kdsOnly, (v) {
+          cfg.kdsOnly = v;
+          _commit();
+        }),
         const SizedBox(height: 12),
 
         SizedBox(
@@ -4662,6 +4667,8 @@ class _KdsCardState extends State<_KdsCard> {
         ),
         const SizedBox(height: 10),
         const Text('· 配置按本机保存，换账号登录不受影响；厨显页右上角「退出厨显」或返回键回到收银界面\n'
+            '· 多屏多档口：每台厨显机各装一份本软件、各自登录员工账号（同一商户任意员工账号均可），\n'
+            '   再各勾各的「本屏显示的分类」和站点名即可；机器间互不影响\n'
             '· 需配合后端补丁 tp8-kds-1205v1；未部署时厨显页会提示「连接中断」',
             style: TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
       ]),

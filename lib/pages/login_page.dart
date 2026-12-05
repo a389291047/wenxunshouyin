@@ -1,10 +1,12 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../core/api.dart';
+import '../core/kds_prefs.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
 import '../ui/agreement.dart';
 import 'register_page.dart';
+import 'shared/kds_page.dart';
 import 'shell_page.dart';
 
 /// 收银端登录页（触摸屏版）
@@ -88,7 +90,14 @@ class _LoginPageState extends State<LoginPage> {
       }
       await Session.save(data);
       if (!mounted) return;
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const ShellPage()));
+      // 专用厨显模式（v3.3.299b）：本机勾选后，登录不进收银台，直接全屏进厨显
+      final k = await KdsPrefs.load();
+      if (!mounted) return;
+      if (k.kdsOnly && k.enabled) {
+        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => KdsPage(kiosk: true)));
+      } else {
+        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const ShellPage()));
+      }
     } on ApiError catch (e) {
       _err(e.message);
     } finally {
