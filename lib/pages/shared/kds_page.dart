@@ -75,6 +75,10 @@ class _KdsPageState extends State<KdsPage> {
 
   bool get _isMock => widget.mock != null;
 
+  /// 本屏分类来源（v3.3.299c）：员工账号的 KDS 权限分类优先于本机配置
+  List<int> get _activeCats =>
+      Session.hasKdsPerm ? (Session.kdsCats ?? const <int>[]) : cfg.cats;
+
   @override
   void initState() {
     super.initState();
@@ -130,7 +134,7 @@ class _KdsPageState extends State<KdsPage> {
     try {
       final r = await Api.kdsOrders(
         wenxunId: Session.wenxunId,
-        cats: cfg.cats,
+        cats: _activeCats,
         keepMin: cfg.keepMin,
       );
       if (!mounted) return;

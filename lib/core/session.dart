@@ -15,6 +15,18 @@ class Session {
   static int hangye = 1; // 1零售 2餐饮 3生鲜 4商超 5服装
   static bool vipadd = false; // 添加会员权限
 
+  /// KDS 厨显权限（v3.3.299c，wx_renyuan.kds_cats）：
+  /// null = 无 KDS 权限（登录进收银台）；[] = 有权限·全部分类；含 id = 有权限·仅这些分类
+  static List<int>? kdsCats;
+  static bool get hasKdsPerm => kdsCats != null;
+
+  static List<int>? _parseKdsCats(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return <int>[]; // 空串 = 全部分类
+    final ids = s.split(',').map((e) => int.tryParse(e.trim())).whereType<int>().toList();
+    return ids; // 非法串解析出空列表时按「有权限·全部」兜底，避免误锁厨显账号
+  }
+
   static bool get isCashierOnly => roleId != 0;
 
   /// 订单数据可见范围（v3.3.214）：店长(role_id=1)与商户主账号(role_id=0)可看全部，
@@ -39,6 +51,8 @@ class Session {
       hangye = int.tryParse('${p.get('hangye') ?? ''}') ?? 1;
       final va = '${p.get('vipadd') ?? ''}'.toLowerCase();
       vipadd = va == 'true' || va == '1';
+      final rawKds = p.get('kds_cats');
+      kdsCats = rawKds == null ? null : _parseKdsCats('$rawKds');
     } catch (_) {
       // 缓存损坏时按未登录处理，不影响启动
     }
@@ -56,6 +70,13 @@ class Session {
     roleName = (data['role_name'] ?? '').toString();
     hangye = int.tryParse('${data['hangye']}') ?? 1;
     vipadd = int.tryParse('${data['vipadd']}') == 1;
+    // KDS 厨显权限（v3.3.299c）：登录返回原样下发（null=无权限 ''=全部 '1,3'=指定）
+    final kdsRaw = data['kds_cats'];
+    if (kdsRaw == null) {
+      kdsCats = null;
+    } else {
+      kdsCats = _parseKdsCats('$kdsRaw');
+    }
 
     final p = await SharedPreferences.getInstance();
     await p.setString('token', token);
@@ -69,6 +90,13 @@ class Session {
     await p.setString('role_name', roleName);
     await p.setInt('hangye', hangye);
     await p.setBool('vipadd', vipadd);
+    if (kdsCats == null) {
+      await p.remove('kds_cats');
+    } else if (kdsCats!.isEmpty) {
+      await p.setString('kds_cats', ''); // 空串 = 有权限·全部分类
+    } else {
+      await p.setString('kds_cats', kdsCats!.join(','));
+    }
   }
 
   /// 更新商户 logo（登录返回/云端拉取共用），同步内存与持久化
@@ -91,6 +119,7 @@ class Session {
     roleName = '';
     hangye = 1;
     vipadd = false;
+    kdsCats = null;
     // 只删登录相关的键：绝不能 p.clear()——那会把本机配置（称重设备、
     // USB/蓝牙打印机、钱箱、主题、显示设置…）一起抹掉，收银员换班退出后
     // 又要重新设置一遍。见 v3.3.209 修复。
@@ -98,7 +127,7 @@ class Session {
     for (final k in const [
       'token', 'wenxun_id', 'shop_name', 'shop_phone', 'logo',
       'staff_id', 'staff_name', 'role_id', 'role_name',
-      'hangye', 'vipadd',
+      'hangye', 'vipadd', 'kds_cats',
     ]) {
       await p.remove(k);
     }

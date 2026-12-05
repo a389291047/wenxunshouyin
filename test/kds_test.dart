@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wenxun/core/kds_model.dart';
 import 'package:wenxun/core/kds_prefs.dart';
+import 'package:wenxun/core/session.dart';
 import 'package:wenxun/pages/shared/kds_page.dart';
 
 /// KDS 厨房显示屏（v3.3.299）：纯逻辑 + 厨显页在常见厨显分辨率下不溢出、点菜推进状态。
@@ -271,6 +273,37 @@ void main() {
   });
 
   group('专用厨显模式（v3.3.299b）', () {
+    test('Session kds_cats 解析：登录返回三种形态（v3.3.299c）', () async {
+      SharedPreferences.setMockInitialValues({});
+      Map<String, dynamic> _base(Map<String, dynamic> extra) => {
+            'id': 517, 'token': 'tk', 'staff_id': 9, 'staff_name': '后厨A',
+            'role_id': 3, 'role_name': '收银员', 'hangye': 2, 'vipadd': 1,
+            ...extra,
+          };
+      // null = 无 KDS 权限
+      await Session.save(_base({}));
+      expect(Session.hasKdsPerm, false);
+      expect(Session.kdsCats, isNull);
+      // 空串 = 有权限·全部分类
+      await Session.save(_base({'kds_cats': ''}));
+      expect(Session.hasKdsPerm, true);
+      expect(Session.kdsCats, <int>[]);
+      // '1,3,7' = 指定分类
+      await Session.save(_base({'kds_cats': '1,3,7'}));
+      expect(Session.hasKdsPerm, true);
+      expect(Session.kdsCats, [1, 3, 7]);
+      // 持久化往返：重启 load 后权限一致
+      Session.kdsCats = null;
+      await Session.load();
+      expect(Session.hasKdsPerm, true);
+      expect(Session.kdsCats, [1, 3, 7]);
+      // 退出登录清空
+      await Session.clear();
+      expect(Session.hasKdsPerm, false);
+      expect(Session.kdsCats, isNull);
+    });
+
+
     test('KdsPrefs 序列化往返保留 kdsOnly', () {
       final c = KdsPrefs(enabled: true, name: '烧腊档', cats: [3, 7], kdsOnly: true);
       final j = c.toJson();

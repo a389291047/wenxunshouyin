@@ -477,6 +477,18 @@ class Api {
     });
   }
 
+  /// 设置员工 KDS 厨显权限（v3.3.299c，仅商户可操作）：
+  /// kds='' 清除权限（登录进收银台）/ 'all' 全部分类 / '1,3,7' 指定分类
+  static Future<Map<String, dynamic>> setStaffKds({
+    required int staffId,
+    required String kds,
+  }) {
+    return post('/api/shouyinyuan/xiugai', {
+      'id': staffId,
+      'kds_cats': kds,
+    });
+  }
+
   /// 校验员工权限密码（v3.3.192）：与「订单退款 / 现金充值」同一套密码
   /// 收银端二次确认场景（如清空购物车）使用；密码不落本机，全部由服务端判定
   /// 返回 code=200 通过，否则 msg 为失败原因

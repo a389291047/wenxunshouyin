@@ -244,7 +244,8 @@ class _WenxunPosAppState extends State<WenxunPosApp> {
             );
           },
           home: widget.loggedIn
-              ? (widget.kdsCfg?.kdsOnly == true && widget.kdsCfg?.enabled == true
+              ? ((widget.kdsCfg?.kdsOnly == true && widget.kdsCfg?.enabled == true) ||
+                      Session.hasKdsPerm // 员工账号有 KDS 权限也直进厨显（v3.3.299c）
                   ? KdsPage(kiosk: true, prefs: widget.kdsCfg)
                   : const ShellPage())
               : const LoginPage(),

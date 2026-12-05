@@ -90,10 +90,11 @@ class _LoginPageState extends State<LoginPage> {
       }
       await Session.save(data);
       if (!mounted) return;
-      // 专用厨显模式（v3.3.299b）：本机勾选后，登录不进收银台，直接全屏进厨显
+      // 进厨显的两种来源（v3.3.299b/299c）：
+      // ① 本机勾了「专用厨显模式」；② 员工账号本身有 KDS 权限（wx_renyuan.kds_cats）
       final k = await KdsPrefs.load();
       if (!mounted) return;
-      if (k.kdsOnly && k.enabled) {
+      if ((k.kdsOnly && k.enabled) || Session.hasKdsPerm) {
         Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => KdsPage(kiosk: true)));
       } else {
         Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const ShellPage()));
