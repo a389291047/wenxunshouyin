@@ -588,8 +588,10 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     _saveCartLocal();
   }
 
-  /// 称重商品：弹称重面板。已存在该行时预填当前重量（改重量，不累加）
-  Future<void> _weighAndAdd(Map g) async {
+  /// 称重商品：弹称重面板。
+  /// v3.3.298b：点商品/扫码（edit=false）→ 已有行时重量累加，不再覆盖（连续称同一商品不丢前几次重量）；
+  /// 点购物车行的重量数字（edit=true）→ 预填当前重量，改重量。
+  Future<void> _weighAndAdd(Map g, {bool edit = false}) async {
     final key = _cartKey(g);
     final i = cart.indexWhere((l) => _cartKey(l.goods) == key);
     final cur = i > -1 ? cart[i].num : 0.0;
@@ -599,13 +601,14 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
         title: '${g['title']}',
         price: _memberPriceOf(g), // 有会员价按会员价称重计价（v3.3.289）
         unit: _unitOf(g),
-        initial: cur,
+        initial: edit ? cur : 0, // 累加模式不预填：直接读秤/手输本次重量
       ),
     );
     if (w == null || w <= 0 || !mounted) return;
     setState(() {
       if (i > -1) {
-        cart[i].num = w; // 已有行：改成新重量
+        // 已有行：编辑=改成新重量；累加=在原重量上加本次
+        cart[i].num = edit ? w : double.parse((cart[i].num + w).toStringAsFixed(3));
       } else {
         cart.add(_CartLine(g, w, vipDisc: _vipDisc)); // 带当前会员折扣（v3.3.289）
       }
@@ -2805,10 +2808,10 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
   // 步进器（44px 大触摸区）
   Widget _stepper(_CartLine l) {
     if (l.byWeight) {
-      // 称重行：显示重量，点数字改重量，右侧 × 删除
+      // 称重行：显示重量，点数字改重量（编辑=替换，不累加），右侧 × 删除
       return Row(mainAxisSize: MainAxisSize.min, children: [
         InkWell(
-          onTap: () => _weighAndAdd(l.goods),
+          onTap: () => _weighAndAdd(l.goods, edit: true),
           borderRadius: BorderRadius.circular(10),
           child: Container(
             height: 46,
