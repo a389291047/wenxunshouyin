@@ -10,6 +10,7 @@ abstract class KdsSt {
   static const int pending = 0;
   static const int cooking = 1;
   static const int done = 2;
+  static const int out = 3; // 缺货（后厨反馈做不了，v3.3.299f）
 }
 
 int _toInt(dynamic v, [int def = 0]) => int.tryParse('$v') ?? def;
@@ -21,6 +22,11 @@ class KdsItem {
   final double qty; // 份数（称重菜可能带小数）
   final String remark; // 做法/备注
   final bool isGive; // 赠送
+  final bool isRefund; // 整行已退（厨显红色划线展示，不可点）
+  final int refundNum; // 已退件数（>0 未全退=部分退，行内加「退N」徽标）
+  final bool isOut; // 缺货（后厨标记做不了，黄色展示不可点；收银端轮询弹提示）
+  final int cuiTs; // 最近催菜时间戳（0=未催，收银端催菜落库）
+  final int cuiNum; // 催菜次数
   int status; // KdsSt.*
   int doneTs; // 出品时间戳（秒），未出品为 0
   final String createTime; // 下单时间 YYYY-MM-DD HH:mm:ss（服务端时区，仅展示）
@@ -32,6 +38,11 @@ class KdsItem {
     required this.qty,
     required this.remark,
     required this.isGive,
+    required this.isRefund,
+    required this.refundNum,
+    required this.isOut,
+    required this.cuiTs,
+    required this.cuiNum,
     required this.status,
     required this.doneTs,
     required this.createTime,
@@ -44,6 +55,11 @@ class KdsItem {
         qty: double.tryParse('${m['qty'] ?? 0}') ?? 0,
         remark: '${m['remark'] ?? ''}'.trim(),
         isGive: _toInt(m['is_give']) == 1,
+        isRefund: _toInt(m['is_refund']) == 1,
+        refundNum: _toInt(m['refund_num']),
+        isOut: _toInt(m['is_out']) == 1,
+        cuiTs: _toInt(m['cui_ts']),
+        cuiNum: _toInt(m['cui_num']),
         status: _toInt(m['status']),
         doneTs: _toInt(m['done_ts']),
         createTime: '${m['create_time'] ?? ''}',
@@ -83,26 +99,31 @@ class KdsOrder {
         items: ((m['items'] ?? []) as List).whereType<Map>().map(KdsItem.fromMap).toList(),
       );
 
-  bool get allDone => items.isNotEmpty && items.every((i) => i.status == KdsSt.done);
+  /// 参与制作进度的行（退菜/缺货行已了结，不算）
+  List<KdsItem> get liveItems => items.where((i) => !i.isRefund && !i.isOut).toList();
 
-  /// 整单出品完成时间（取最后一道菜的出品时间）
-  int get doneTs => items.fold<int>(0, (m, i) => i.doneTs > m ? i.doneTs : m);
+  bool get allDone => liveItems.isEmpty || liveItems.every((i) => i.status == KdsSt.done);
 
-  bool hasStatus(int s) => items.any((i) => i.status == s);
+  /// 整单出品完成时间（取最后一道菜的出品时间；退菜行不带出品时间，不参与）
+  int get doneTs => liveItems.fold<int>(0, (m, i) => i.doneTs > m ? i.doneTs : m);
 
-  int countStatus(int s) => items.where((i) => i.status == s).length;
+  bool hasStatus(int s) => liveItems.any((i) => i.status == s);
+
+  int countStatus(int s) => liveItems.where((i) => i.status == s).length;
 
   List<int> get ids => items.map((i) => i.id).toList();
 
-  List<int> get undoneIds => items.where((i) => i.status != KdsSt.done).map((i) => i.id).toList();
+  List<int> get undoneIds =>
+      liveItems.where((i) => i.status != KdsSt.done).map((i) => i.id).toList();
 }
 
 /// 一次轮询拿到的整屏数据
 class KdsSnapshot {
   final DateTime serverNow; // 服务端当前时间（按本机时间轴表达，用于抵消厨显机时钟偏差）
   final List<KdsOrder> orders;
+  final Set<int> guqingIds; // 估清商品 id（v3.3.299h，通知栏展示 + 收银端置灰）
 
-  KdsSnapshot({required this.serverNow, required this.orders});
+  KdsSnapshot({required this.serverNow, required this.orders, this.guqingIds = const {}});
 }
 
 abstract class KdsLogic {
@@ -123,7 +144,8 @@ abstract class KdsLogic {
         .map(KdsOrder.fromMap)
         .where((o) => o.items.isNotEmpty)
         .toList();
-    return KdsSnapshot(serverNow: now, orders: orders);
+    final guqing = ((d['guqing_ids'] ?? const []) as List).map(_toInt).where((i) => i > 0).toSet();
+    return KdsSnapshot(serverNow: now, orders: orders, guqingIds: guqing);
   }
 
   static int nextStatus(int s) => s >= KdsSt.done ? KdsSt.done : s + 1;
@@ -136,6 +158,8 @@ abstract class KdsLogic {
         return '制作中';
       case KdsSt.done:
         return '已出品';
+      case KdsSt.out:
+        return '缺货';
       default:
         return '待制作';
     }
@@ -189,6 +213,23 @@ abstract class KdsLogic {
   /// 新到的桌台（本次有、上次没有）——用于提示音
   static List<KdsOrder> arrived(Set<String> prevIds, List<KdsOrder> now) =>
       now.where((o) => !prevIds.contains(o.kaitaiId)).toList();
+
+  /// 新到的催菜事件（v3.3.299g）：对比每条明细上次见过的 cui_ts，
+  /// 时间戳变大 = 收银员又催了一次 → 厨显滚动大字 + 通知卡。
+  /// seen 为空（首次加载/开屏）不触发，避免开屏一串催菜滚动。
+  /// 返回 [item, 桌名, 次数]。
+  static List<(KdsItem, String, int)> newCuiEvents(List<KdsOrder> orders, Map<int, int> seen) {
+    if (seen.isEmpty) return const [];
+    final out = <(KdsItem, String, int)>[];
+    for (final o in orders) {
+      for (final i in o.items) {
+        if (i.cuiTs <= 0) continue;
+        final old = seen[i.id] ?? 0;
+        if (i.cuiTs > old) out.add((i, o.tableTitle, i.cuiNum));
+      }
+    }
+    return out;
+  }
 
   /// 菜品数统计
   static Map<String, int> stats(List<KdsOrder> list) {

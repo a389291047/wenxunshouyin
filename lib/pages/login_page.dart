@@ -95,7 +95,7 @@ class _LoginPageState extends State<LoginPage> {
       final k = await KdsPrefs.load();
       if (!mounted) return;
       if ((k.kdsOnly && k.enabled) || Session.hasKdsPerm) {
-        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => KdsPage(kiosk: true)));
+        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => KdsPage(kiosk: true, prefs: k)));
       } else {
         Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const ShellPage()));
       }

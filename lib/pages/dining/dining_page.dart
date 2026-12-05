@@ -1386,6 +1386,11 @@ class _TableBillDialogState extends State<_TableBillDialog> {
   bool loading = true;
   List cats = [];
   List dishes = [];
+  // 后厨缺货反馈（v3.3.299f）
+  Timer? _outTimer;
+  List _kdsOuts = []; // 缺货行 [{item_id,title,qty,...}]
+  Set<int> _seenOutIds = {}; // 已弹过提示的明细 id（红条常驻，提示音只弹一次）
+  Set<int> _guqingIds = {}; // 估清商品 id（v3.3.299h，厨显标记 → 点菜网格置灰）
   int catId = 0; // 0=全部（v3.3.274 默认显示所有商品），>0 为具体分类 id
   Map? vip; // 结账选中的会员（会员余额支付用）
   double _vipDisc = 10; // 会员等级折扣（v3.3.289）：10=不打折
@@ -1453,10 +1458,14 @@ class _TableBillDialogState extends State<_TableBillDialog> {
     searchKeeper.init();
     _loadBill();
     _loadCats();
+    // 后厨缺货反馈轮询（v3.3.299f）：厨显标「缺菜」→ 10 秒内红条提示收银员去退菜/换菜
+    _pollKdsOuts();
+    _outTimer = Timer.periodic(const Duration(seconds: 10), (_) => _pollKdsOuts());
   }
 
   @override
   void dispose() {
+    _outTimer?.cancel();
     searchKeeper.dispose();
     super.dispose();
   }
@@ -1479,6 +1488,70 @@ class _TableBillDialogState extends State<_TableBillDialog> {
       if (!mounted) return;
       setState(() => loading = false);
     }
+  }
+
+  /// 后厨缺货反馈轮询（v3.3.299f）：厨显标「缺菜」→ 红条提示；退菜后自动消失
+  Future<void> _pollKdsOuts() async {
+    try {
+      final r = await Api.kdsOuts(wenxunId: Session.wenxunId, kaitaiId: widget.kaitaiId);
+      if (!mounted) return;
+      if ('${r['code'] ?? ''}' != '200') return;
+      final d = r['data'];
+      final list = (d is Map ? d['list'] : null) as List? ?? const [];
+      final fresh = list.whereType<Map>().toList();
+      // 估清商品 id（v3.3.299h）：10 秒内同步到点菜网格（厨显标估清 → 这道菜点不了）
+      final gq = <int>{};
+      if (d is Map && d['guqing_ids'] is List) {
+        for (final e in (d['guqing_ids'] as List)) {
+          final id = int.tryParse('$e') ?? 0;
+          if (id > 0) gq.add(id);
+        }
+      }
+      // 新到的缺货反馈弹一次提示（红条常驻直到退菜）
+      final news = fresh.where((e) => !_seenOutIds.contains(int.tryParse('${e['item_id']}') ?? 0)).toList();
+      if (news.isNotEmpty && _seenOutIds.isNotEmpty && mounted) {
+        final names = news.map((e) => '${e['title']}').join('、');
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('后厨反馈缺货：$names，请退菜或换菜'),
+          backgroundColor: const Color(0xFFE67E22),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 6),
+        ));
+      }
+      setState(() {
+        _kdsOuts = fresh;
+        _guqingIds = gq;
+        for (final e in fresh) {
+          final id = int.tryParse('${e['item_id']}') ?? 0;
+          if (id > 0) _seenOutIds.add(id);
+        }
+      });
+    } catch (_) {
+      // 轮询失败静默，下一轮再试
+    }
+  }
+
+  /// 缺货反馈红条：常驻账单上方，直到收银员把菜退掉（退菜后接口不再返回）
+  Widget _kdsOutBanner() {
+    final names = _kdsOuts.map((e) {
+      final remain = (int.tryParse('${e['qty']}') ?? 0) - (int.tryParse('${e['refund_num']}') ?? 0);
+      return '${e['title']}×${remain > 0 ? remain : 1}';
+    }).join('、');
+    return Container(
+      width: double.infinity,
+      color: const Color(0xFFFFF3E9),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+      child: Row(children: [
+        const Icon(Icons.report_problem, size: 18, color: Color(0xFFE67E22)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text('后厨反馈缺货：$names，请退菜或换菜',
+              maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Color(0xFFB35C00))),
+        ),
+      ]),
+    );
   }
 
   /// 同菜合并累计（v3.3.74）：goods_id+单价+做法 相同的明细行合并为一条，
@@ -1708,6 +1781,11 @@ class _TableBillDialogState extends State<_TableBillDialog> {
   bool _hasSpecs(Map g) => g['specs'] is List && (g['specs'] as List).isNotEmpty;
 
   Future<void> _addDish(Map g, {String note = ''}) async {
+    // 估清拦截（v3.3.299h）：后厨在厨显标记估清的商品点不了（双保险：卡片已置灰）
+    if (_guqingIds.contains(int.tryParse('${g['id']}') ?? 0)) {
+      toast(context, '「${g['title']}」已估清，请换其他菜品', error: true);
+      return;
+    }
     // 多规格菜品：先弹规格选择（零售同款交互），选中后按规格行加菜
     // canyin 老版后端不带 specs：先查 /api/goods/sku 兜底（v3.3.252），新版直通零开销
     if (await ensureDiningSpecs(g)) {
@@ -1784,11 +1862,23 @@ class _TableBillDialogState extends State<_TableBillDialog> {
     }
   }
 
-  /// 催菜：向后厨云打印机打催菜单（v3.3.71）
+  /// 催菜：厨显大字滚动提示（v3.3.299g，始终落库）+ 向后厨云打印机打催菜单（v3.3.71，受开关控制）
   Future<void> _urge(Map b) async {    final remain = (int.tryParse('${b['quantity']}') ?? 0) - (int.tryParse('${b['refund_num']}') ?? 0);
     if (remain <= 0) return;
+    // 厨显催菜：已传后厨的明细逐条落库（kds_cui/kds_cui_num），厨显轮询后滚动大字提示。
+    // 失败不阻塞打印（旧后端没部署 kds/cui 时静默跳过）
+    var cuiOk = false;
+    try {
+      final rawItems = b['_items'] is List ? (b['_items'] as List) : [b];
+      for (final raw in rawItems) {
+        final id = int.tryParse('${(raw as Map)['id']}') ?? 0;
+        if (id <= 0) continue;
+        final r = await Api.kdsCui(wenxunId: Session.wenxunId, kaitaiId: widget.kaitaiId, itemId: id);
+        if ('${r['code']}' == '200') cuiOk = true;
+      }
+    } catch (_) {}
     if (!await PrintPrefs.on('urge')) {
-      toast(context, '催菜单打印已关闭（设置 → 小票打印设置）');
+      toast(context, cuiOk ? '已通知厨显；催菜单打印已关闭（设置 → 小票打印设置）' : '催菜单打印已关闭（设置 → 小票打印设置）');
       return;
     }
     try {
@@ -2407,6 +2497,8 @@ class _TableBillDialogState extends State<_TableBillDialog> {
           width: size.width * 0.8, height: size.height * 0.8,
           child: Column(children: [
             _header(),
+            // 后厨缺货反馈（v3.3.299f）：厨显标「缺菜」→ 这里实时红条提示
+            if (_kdsOuts.isNotEmpty) _kdsOutBanner(),
             Expanded(
               child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 // 左：账单（含退菜）
@@ -2780,6 +2872,7 @@ class _TableBillDialogState extends State<_TableBillDialog> {
             itemCount: list.length,
             itemBuilder: (_, i) {
               final g = list[i];
+              final guqing = _guqingIds.contains(int.tryParse('${g['id']}') ?? 0); // 估清置灰（v3.3.299h）
               return Material(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(12),
@@ -2787,7 +2880,9 @@ class _TableBillDialogState extends State<_TableBillDialog> {
                   borderRadius: BorderRadius.circular(12),
                   onTap: () => _addDish(g),
                   onLongPress: () => _addDishWithNote(g), // 长按=带做法备注点菜
-                  child: Container(
+                  child: Opacity(
+                    opacity: guqing ? 0.42 : 1,
+                    child: Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: PosTheme.line)),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -2796,6 +2891,17 @@ class _TableBillDialogState extends State<_TableBillDialog> {
                           borderRadius: BorderRadius.circular(8),
                           child: RetailGoodsImage(urls: _dishImgUrls(g)),
                         )),
+                        // 估清角标（v3.3.299h）：厨显标估清 → 这道菜点不了
+                        if (guqing)
+                          Positioned.fill(child: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(color: Colors.white.withValues(alpha: 0.35), alignment: Alignment.center,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(color: const Color(0xFFB91C1C), borderRadius: BorderRadius.circular(7)),
+                                  child: const Text('已估清', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Colors.white)),
+                                )),
+                          )),
                         // 会员价角标（v3.3.289）：面板已选会员且等级有折扣时显示
                         if (vip != null && _vipDiscOn && _dishVipPrice(g) != (double.tryParse('${g['amount'] ?? g['price']}') ?? 0))
                           Positioned(
@@ -2843,6 +2949,7 @@ class _TableBillDialogState extends State<_TableBillDialog> {
                         ]);
                       }),
                     ]),
+                  ),
                   ),
                 ),
               );

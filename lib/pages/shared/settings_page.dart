@@ -4761,7 +4761,7 @@ class _KdsCardState extends State<_KdsCard> {
         ]),
         const SizedBox(height: 6),
         const Text(
-            '商米 KDS 是安卓 App，苹果电脑装不了。开启后本机（Mac / Windows）就是厨显屏：收银端点「传后厨」，菜品自动出现在厨显上；后厨点菜品依次推进「待制作 → 制作中 → 已出品」，与收银端「划菜」互通，退菜自动消失，结账后整桌下线。',
+            '商米 KDS 是安卓 App，苹果电脑装不了。开启后本机（Mac / Windows）就是厨显屏：收银端点「传后厨」，菜品自动出现在厨显上；后厨点菜品依次推进「待制作 → 制作中 → 已出品」，与收银端「划菜」互通；退菜以红色「已退」划线展示（后厨看得到，防止误退漏做），结账后整桌下线。右侧通知栏实时显示催菜 / 退菜 / 缺货；「估清管理」可把卖完的菜标记估清，收银端立即点不了。',
             style: TextStyle(fontSize: 12, color: PosTheme.textHint)),
         const SizedBox(height: 14),
 

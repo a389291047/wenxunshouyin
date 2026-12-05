@@ -33,6 +33,9 @@ Map<String, dynamic> _order(String kid, String table, List<List> items, {int fir
             'qty': items[i][1],
             'remark': '${items[i][2]}',
             'is_give': 0,
+            'is_refund': items[i].length > 5 ? items[i][5] : 0,
+            'refund_num': items[i].length > 6 ? items[i][6] : 0,
+            'is_out': items[i].length > 7 ? items[i][7] : 0,
             'status': items[i][3],
             'create_time': '2026-12-05 12:30:00',
             'done_ts': items[i][4],
@@ -180,10 +183,116 @@ void main() {
 
     test('份数展示：整数不带小数、称重去尾零', () {
       KdsItem mk(double q) => KdsItem(
-          id: 1, goodsId: 1, title: 'x', qty: q, remark: '', isGive: false, status: 0, doneTs: 0, createTime: '');
+          id: 1,
+          goodsId: 1,
+          title: 'x',
+          qty: q,
+          remark: '',
+          isGive: false,
+          isRefund: false,
+          refundNum: 0,
+          isOut: false,
+          cuiTs: 0,
+          cuiNum: 0,
+          status: 0,
+          doneTs: 0,
+          createTime: '');
       expect(mk(2).qtyText, '2');
       expect(mk(0.5).qtyText, '0.5');
       expect(mk(1.25).qtyText, '1.25');
+    });
+
+    test('退菜（v3.3.299e）：退菜行不参与进度统计，不阻塞整单出品', () {
+      final now = DateTime.now();
+      final ts = now.millisecondsSinceEpoch ~/ 1000;
+      final r = _resp([
+        _order('KT9', 'A08', [
+          ['宫保鸡丁', 1, '', KdsSt.pending, 0], // 正常待制作
+          ['水煮鱼', 1, '', KdsSt.pending, 0, 1, 1], // 整行已退
+          ['米饭', 3, '', KdsSt.pending, 0, 0, 1], // 部分退 1 件
+        ], firstTs: ts),
+      ], serverTime: ts);
+      final o = KdsLogic.parse(r, localNow: now).orders.single;
+      expect(o.items.length, 3);
+      // 退菜行不计入状态统计/页签筛选
+      expect(o.countStatus(KdsSt.pending), 2);
+      expect(o.hasStatus(KdsSt.pending), isTrue);
+      // undoneIds 只含未退且未出的行
+      expect(o.undoneIds.length, 2);
+      // 退菜行不算已出品 → 不阻塞整单出品判断；liveItems 只剩 2 行时全未出 → allDone false
+      expect(o.allDone, isFalse);
+      // 三行全退：allDone 真空成立（桌台靠 keep_min 下线）
+      final r2 = _resp([
+        _order('KT10', 'B02', [
+          ['水煮鱼', 1, '', KdsSt.pending, 0, 1, 1],
+        ], firstTs: ts),
+      ], serverTime: ts);
+      final o2 = KdsLogic.parse(r2, localNow: now).orders.single;
+      expect(o2.allDone, isTrue);
+      expect(o2.undoneIds, isEmpty);
+    });
+
+    test('缺货（v3.3.299f）：缺货行不参与进度统计，不阻塞整单出品', () {
+      final now = DateTime.now();
+      final ts = now.millisecondsSinceEpoch ~/ 1000;
+      final r = _resp([
+        _order('KT11', 'C05', [
+          ['宫保鸡丁', 1, '', KdsSt.pending, 0], // 正常
+          ['水煮鱼', 1, '', KdsSt.pending, 0, 0, 0, 1], // 缺货
+        ], firstTs: ts),
+      ], serverTime: ts);
+      final o = KdsLogic.parse(r, localNow: now).orders.single;
+      expect(o.liveItems.length, 1); // 缺货行被排除
+      expect(o.countStatus(KdsSt.pending), 1);
+      expect(o.allDone, isFalse);
+      expect(o.undoneIds.length, 1);
+      // 缺货行解析
+      expect(o.items[1].isOut, isTrue);
+      expect(KdsLogic.statusText(KdsSt.out), '缺货');
+    });
+
+    test('催菜（v3.3.299g）：cui_ts 变大才触发滚动事件，首次加载不触发', () {
+      final now = DateTime.now();
+      final ts = now.millisecondsSinceEpoch ~/ 1000;
+      KdsOrder mkOrder(int cuiTs, int cuiNum) {
+        final r = _resp([
+          _order('KT12', 'D06', [
+            ['清蒸鲈鱼', 1, '', KdsSt.pending, 0],
+          ], firstTs: ts),
+        ], serverTime: ts);
+        (r['data']['orders'][0]['items'][0] as Map)['cui_ts'] = cuiTs;
+        (r['data']['orders'][0]['items'][0] as Map)['cui_num'] = cuiNum;
+        return KdsLogic.parse(r, localNow: now).orders.single;
+      }
+
+      // 首次加载（seen 空）不触发
+      final o1 = mkOrder(ts, 1);
+      expect(KdsLogic.newCuiEvents([o1], {}), isEmpty);
+      // 记录后同一时间戳不再触发
+      final seen = {o1.items[0].id: ts};
+      expect(KdsLogic.newCuiEvents([o1], seen), isEmpty);
+      // 催菜时间戳变大 → 触发，带上桌名和新次数
+      final o2 = mkOrder(ts + 60, 2);
+      final ev = KdsLogic.newCuiEvents([o2], seen);
+      expect(ev.length, 1);
+      expect(ev[0].$2, 'D06'); // 桌名（通知卡用）
+      expect(ev[0].$3, 2); // 次数
+      expect(ev[0].$1.title, '清蒸鲈鱼');
+      // cui_ts=0（未催过）永不触发
+      final o3 = mkOrder(0, 0);
+      expect(KdsLogic.newCuiEvents([o3], {}), isEmpty);
+    });
+
+    test('估清 ids 解析（v3.3.299h）：脏数据过滤', () {
+      final now = DateTime.now();
+      final ts = now.millisecondsSinceEpoch ~/ 1000;
+      final r = _resp([], serverTime: ts);
+      (r['data'] as Map)['guqing_ids'] = [5, '7', 0, 'x', -3];
+      final s = KdsLogic.parse(r, localNow: now);
+      expect(s.guqingIds, {5, 7});
+      // 缺字段不炸
+      final r2 = _resp([], serverTime: ts);
+      expect(KdsLogic.parse(r2, localNow: now).guqingIds, isEmpty);
     });
 
     test('KdsPrefs 解析：缺省值 + 钳制 + 空站点名回落', () {
@@ -266,6 +375,58 @@ void main() {
       await tester.pump();
       expect(find.text('B03'), findsOneWidget);
       expect(find.text('A01'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 400));
+    });
+
+    testWidgets('退菜展示（v3.3.299e）：已退红色划线不可点，部分退带徽标', (tester) async {
+      final now = DateTime.now();
+      final ts = now.millisecondsSinceEpoch ~/ 1000;
+      final mock = KdsLogic.parse(_resp([
+        _order('KT1', 'A01', [
+          ['宫保鸡丁', 1, '', KdsSt.pending, 0, 1, 1], // 全退
+          ['米饭', 3, '', KdsSt.pending, 0, 0, 1], // 部分退
+        ], firstTs: ts - 5 * 60),
+      ], serverTime: ts), localNow: now).orders;
+      await _pumpKds(tester, const Size(1366, 768), mock);
+      // 已退徽标 + 红色文案；部分退徽标「退1」
+      expect(find.text('已退'), findsNWidgets(2)); // 徽标 + 右侧状态文案
+      expect(find.text('退1'), findsOneWidget);
+      expect(find.text('待制作'), findsOneWidget); // 只剩米饭那行参与统计
+      // 点已退的行：状态不变（不可点）
+      await tester.tap(find.text('宫保鸡丁'));
+      await tester.pump();
+      expect(find.text('制作中'), findsNothing);
+      // 点部分退的米饭行：正常推进
+      await tester.tap(find.text('米饭'));
+      await tester.pump();
+      expect(find.text('制作中'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 400));
+    });
+
+    testWidgets('缺货操作（v3.3.299f）：行尾「缺菜」按钮 → 确认 → 状态变缺货', (tester) async {
+      final now = DateTime.now();
+      final ts = now.millisecondsSinceEpoch ~/ 1000;
+      final mock = KdsLogic.parse(_resp([
+        _order('KT1', 'A01', [
+          ['宫保鸡丁', 1, '', KdsSt.pending, 0],
+          ['米饭', 2, '', KdsSt.pending, 0],
+        ], firstTs: ts - 5 * 60),
+      ], serverTime: ts), localNow: now).orders;
+      await _pumpKds(tester, const Size(1366, 768), mock);
+      expect(find.text('缺菜'), findsNWidgets(2)); // 两个未出品行都有缺菜按钮
+      // 点宫保鸡丁的「缺菜」→ 确认弹窗
+      await tester.tap(find.text('缺菜').first);
+      await tester.pumpAndSettle();
+      expect(find.text('确认缺货'), findsOneWidget);
+      await tester.tap(find.text('确认缺货'));
+      await tester.pump();
+      // 状态文字变缺货（mock 模式本地直接生效）
+      expect(find.text('缺货'), findsOneWidget);
+      expect(find.text('待制作'), findsOneWidget); // 米饭仍是待制作
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 400));

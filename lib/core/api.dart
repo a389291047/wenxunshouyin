@@ -1374,7 +1374,7 @@ class Api {
     });
   }
 
-  /// KDS 推进菜品状态（v3.3.299）：status 0待制作 1制作中 2已出品；itemIds=明细 id 列表
+  /// KDS 推进菜品状态（v3.3.299）：status 0待制作 1制作中 2已出品；3=标记缺货（v3.3.299f，恢复走 0）
   static Future<Map<String, dynamic>> kdsUpdate({
     required int wenxunId,
     required List<int> itemIds,
@@ -1384,6 +1384,47 @@ class Api {
       'wenxun_id': wenxunId,
       'item_ids': itemIds,
       'status': status,
+      'operator_id': Session.staffId,
+      'operator_name': Session.staffName,
+    });
+  }
+
+  /// KDS 缺货反馈清单（v3.3.299f）：后厨在厨显标了「缺菜」的明细，
+  /// 收银端轮询拿到后弹提示，让收银员去退菜/换菜；退菜后自动不再返回
+  static Future<Map<String, dynamic>> kdsOuts({required int wenxunId, String kaitaiId = ''}) async {
+    return post('/api/kds/outs', {
+      'wenxun_id': wenxunId,
+      'kaitai_id': kaitaiId,
+    });
+  }
+
+  /// KDS 催菜（v3.3.299g）：收银员催某道已传后厨的菜 → 落库，厨显滚动大字提示。
+  /// 与催菜单打印相互独立（打印受「催菜单」开关控制，本调用始终执行）
+  static Future<Map<String, dynamic>> kdsCui({
+    required int wenxunId,
+    required String kaitaiId,
+    required int itemId,
+  }) async {
+    return post('/api/kds/cui', {
+      'wenxun_id': wenxunId,
+      'kaitai_id': kaitaiId,
+      'item_id': itemId,
+      'operator_id': Session.staffId,
+      'operator_name': Session.staffName,
+    });
+  }
+
+  /// KDS 估清（v3.3.299h）：后厨在厨显标记商品卖完 → 收银端点菜网格置灰点不了。
+  /// on=1 估清 / 0 恢复；goodsIds 传商品 id 数组。服务端同步刷 update_time 触发商品缓存失效
+  static Future<Map<String, dynamic>> kdsGuqing({
+    required int wenxunId,
+    required List<int> goodsIds,
+    required bool on,
+  }) async {
+    return post('/api/kds/guqing', {
+      'wenxun_id': wenxunId,
+      'goods_ids': goodsIds,
+      'on': on ? 1 : 0,
       'operator_id': Session.staffId,
       'operator_name': Session.staffName,
     });
