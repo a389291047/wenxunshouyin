@@ -145,15 +145,24 @@ class Updater {
   /// 执行安装（商户在弹窗里点「安装」才走到这里）
   /// Windows：静默安装 Inno Setup 包（不弹向导、保留用户数据），装完自动启动新版，本进程退出
   /// macOS：打开 DMG 镜像，用户把 App 拖进 Applications 即完成（macOS 系统限制无法全静默）
+  ///
+  /// v3.3.300b 修复：旧流程「先拉起安装器 → 600ms 后自己退出」存在文件锁竞争——
+  /// 安装器过 UAC / 解压 / CloseApplications 检测的耗时不可控，可能去覆盖还在运行的旧版
+  /// exe，静默模式下文件被锁导致安装中断、新旧两个实例同时存在（Windows 厨显机上出现
+  /// 双 mac 进程 + 白屏卡死）。改为：spawn 一个 cmd 延迟 2 秒用 start（ShellExecute，
+  /// 正确触发 UAC）拉起安装器 → 本进程 300ms 后退出 → 2 秒后安装器启动时旧版已死，
+  /// 无文件锁；/CLOSEAPPLICATIONS /RESTARTAPPLICATIONS 再兜底。
   static Future<void> install(String path) async {
     if (Platform.isWindows) {
-      await Process.start(
-        path,
-        const ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'],
+      const silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART '
+          '/CLOSEAPPLICATIONS /RESTARTAPPLICATIONS';
+      // ping 延迟 ~2 秒（timeout 在无控制台的 detached 进程里因 stdin 重定向会立即报错退出）
+      Process.start(
+        'cmd',
+        ['/c', 'ping -n 3 127.0.0.1 >nul & start "" "$path" $silent'],
         mode: ProcessStartMode.detached,
-      );
-      // 给安装器拉起的时间，再退出本应用（Inno 装完会自动启动新版）
-      await Future.delayed(const Duration(milliseconds: 600));
+      ).catchError((_) {});
+      await Future.delayed(const Duration(milliseconds: 300));
       exit(0);
     } else if (Platform.isMacOS) {
       await Process.run('open', [path]);
