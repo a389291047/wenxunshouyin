@@ -505,6 +505,14 @@ class _OrderDetailPanelState extends State<OrderDetailPanel> {
           const SizedBox(height: 5),
           _kvRow(Icons.percent, '$wholeLabel -¥${Fmt.money(wholeAmount)}', color: Colors.green),
         ],
+        // 积分抵现（v3.3.296l，wx_order.jifen_num/jifen_deduct）
+        if ((int.tryParse('${o['jifen_num'] ?? 0}') ?? 0) > 0 &&
+            (double.tryParse('${o['jifen_deduct'] ?? 0}') ?? 0) > 0) ...[
+          const SizedBox(height: 5),
+          _kvRow(Icons.stars_outlined,
+              '积分抵扣 ${o['jifen_num']}分 -¥${Fmt.money(double.tryParse('${o['jifen_deduct'] ?? 0}') ?? 0)}',
+              color: Colors.green),
+        ],
         if (refunded > 0) ...[
           const SizedBox(height: 5),
           _kvRow(Icons.undo, '已退 ¥${Fmt.money(refunded)} · ${o['refund_reason'] ?? ''}',

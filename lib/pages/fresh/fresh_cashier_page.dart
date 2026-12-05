@@ -460,7 +460,7 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
     }
 
     // 按商户「支付方式排序」展示（v3.3.176 全场景复用）
-    final methods = ['现金', '扫码收款', '微信支付', '支付宝', if (vip != null) '会员支付']
+    final methods = ['现金', '扫码收款', '微信支付', '支付宝', '抖音核销', if (vip != null) '会员支付']
       ..sort((a, b) => order.indexOf(a).compareTo(order.indexOf(b)));
     final picked = await showDialog<dynamic>(
       context: context,
@@ -472,6 +472,8 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
     String xyfOrderNo = '';
     int xyfChannel = 0;
     double mollen = 0; // 现金抹零金额（v3.3.238）
+    int jifenNum = 0; // 积分抵现（v3.3.296l）
+    double jifenDeduct = 0;
     if (picked is Map) {
       pickedMethod = '${picked['method']}';
       xyfOrderNo = '${picked['xyf_order_no'] ?? ''}';
@@ -480,6 +482,14 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
       if (m > 0) {
         mollen = m;
         t = double.parse((t - m).toStringAsFixed(2));
+      }
+      // 积分抵现（v3.3.296l）：弹窗带回使用积分与抵扣金额，应收相应扣减
+      final jn = (picked['jifen_num'] as num?)?.toInt() ?? 0;
+      final jd = (picked['jifen_deduct'] as num?)?.toDouble() ?? 0;
+      if (jn > 0 && jd > 0) {
+        jifenNum = jn;
+        jifenDeduct = jd;
+        t = double.parse((t - jd).toStringAsFixed(2));
       }
     } else {
       pickedMethod = picked;
@@ -506,7 +516,7 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
       }
       if (lines.length >= 2) {
         await _createPaidOrder(lines.first['method'] as String, t,
-            comboLines: lines);
+            comboLines: lines, jifenNum: jifenNum, jifenDeduct: jifenDeduct);
         return;
       }
     }
@@ -525,14 +535,16 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
       xyfChannel = (pay['channel'] as int?) ?? int.tryParse('${pay['order']?['pay_channel'] ?? 0}') ?? 0;
     }
     await _createPaidOrder(pickedMethod, t, mollen: mollen,
-        xyfOrderNo: xyfOrderNo, xyfChannel: xyfChannel);
+        xyfOrderNo: xyfOrderNo, xyfChannel: xyfChannel,
+        jifenNum: jifenNum, jifenDeduct: jifenDeduct);
   }
 
   /// 落单执行（v3.3.177 从 _checkout 拆出）：会员扣款 / 扫码 / 现金统一收口
   /// [mollen] 现金抹零金额（v3.3.238，小票打「抹零优惠」行）
   Future<void> _createPaidOrder(String picked, double t,
       {double mollen = 0, String xyfOrderNo = '', int xyfChannel = 0,
-       List<Map<String, dynamic>> comboLines = const []}) async {
+       List<Map<String, dynamic>> comboLines = const [],
+       int jifenNum = 0, double jifenDeduct = 0}) async {
     final cartPayload = <Map<String, dynamic>>[
       ...cart.map((l) => {
             'id': l.goods['id'],
@@ -564,6 +576,8 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
           totalCount: count,
           renyuanId: Session.staffId, // 会员单归属收银员（v3.3.240，交班统计）
           cashierName: Session.staffName,
+          jifenNum: jifenNum, // 积分抵现落库+扣分（v3.3.296l）
+          jifenDeduct: jifenDeduct,
         );
         if (!mounted) return;
         Navigator.pop(context);
@@ -572,7 +586,7 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
           return;
         }
         final orderNo = '${r['order_number'] ?? r['order_id'] ?? ''}';
-        _afterPaid(orderNo, picked, t, mollen: mollen);
+        _afterPaid(orderNo, picked, t, mollen: mollen, jifenNum: jifenNum, jifenDeduct: jifenDeduct);
       } on ApiError catch (e) {
         if (mounted) Navigator.pop(context);
         toast(context, e.message, error: true);
@@ -594,12 +608,15 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
         payChannel: xyfChannel,
         mollen: mollen, // 现金抹零落库（v3.3.239，交班统计/补打小票共用）
         comboPay: comboLines, // 组合支付明细（v3.3.258，≥2 笔才传）
+        jifenNum: jifenNum, // 积分抵现落库+扣分（v3.3.296l）
+        jifenDeduct: jifenDeduct,
       );
       if (!mounted) return;
       Navigator.pop(context);
       final orderNo = '${r['orderNumber'] ?? r['order_number'] ?? ''}';
       _afterPaid(orderNo, comboLines.length >= 2 ? '组合支付' : picked, t,
-          mollen: mollen, payMethodText: comboLines.length >= 2
+          mollen: mollen, jifenNum: jifenNum, jifenDeduct: jifenDeduct,
+          payMethodText: comboLines.length >= 2
               ? comboLines.map((l) => '${l['method']}¥${Fmt.money((l['amount'] as num?)?.toDouble() ?? 0)}').join('+')
               : picked);
     } on ApiError catch (e) {
@@ -608,7 +625,7 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
     }
   }
 
-  Future<void> _afterPaid(String orderNo, String method, double t, {double mollen = 0, String payMethodText = ''}) async {
+  Future<void> _afterPaid(String orderNo, String method, double t, {double mollen = 0, String payMethodText = '', int jifenNum = 0, double jifenDeduct = 0}) async {
     // 现金结算自动弹钱箱（v3.3.202，异步不阻塞收银）
     CashDrawer.autoOpen(method == '组合支付' ? '现金' : method);
     if (await PrintPrefs.on('retail')) {
@@ -618,6 +635,7 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
         CloudPrinter.retailReceipt(
           orderNo: orderNo, payMethod: payMethodText.isEmpty ? method : payMethodText, total: t,
           mollen: mollen,
+          jifenNum: jifenNum, jifenDeduct: jifenDeduct, // 积分抵扣小票行（v3.3.296l）
           cart: cart.map((l) => {'name': l.goods['title'], 'price': l.unitPrice, 'quantity': l.payNum, 'unit': l.byWeight ? l.unit : '', 'gift_qty': l.giftQty, if (l.isVipPriced) 'vip_priced': 1}).toList(),
           vipId: vip == null || !vipQr ? 0 : int.tryParse('${vip!['id']}') ?? 0, // 会员服务二维码（v3.3.292c，可关）
         ),

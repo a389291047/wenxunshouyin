@@ -357,6 +357,8 @@ class Api {
     double wholeRate = 0, // 整单折扣（8.5 = 8.5折，0 无；v3.3.246）
     double wholeAmount = 0, // 整单优惠总额（折扣优惠额或改价差额，v3.3.246）
     List<Map<String, dynamic>> comboPay = const [], // 组合支付明细（v3.3.258，2-3 笔）
+    int jifenNum = 0, // 积分抵现使用积分（v3.3.296l，100积分=1元）
+    double jifenDeduct = 0, // 积分抵扣金额（total 已含抵减）
   }) async {
     return post('/shouyin/order/add', {
       'id': wenxunId,
@@ -371,6 +373,7 @@ class Api {
       if (mollen > 0) 'mollen': mollen,
       if (wholeRate > 0) 'whole_rate': wholeRate,
       if (wholeAmount > 0) 'whole_amount': wholeAmount,
+      if (jifenNum > 0 && jifenDeduct > 0) ...{'jifen_num': jifenNum, 'jifen_deduct': jifenDeduct},
       // 组合支付（v3.3.258）：[{method, amount, pay_order_no, pay_channel}]，
       // 第一笔为主支付方式，其余落 payment_method_2/3；含会员支付时后端先扣余额
       if (comboPay.length >= 2) 'combo_pay': comboPay,
@@ -392,6 +395,8 @@ class Api {
     String cashierName = '',
     double wholeRate = 0, // 整单折扣（8.5 = 8.5折，0 无；v3.3.246）
     double wholeAmount = 0, // 整单优惠总额（折扣优惠额或改价差额，v3.3.246）
+    int jifenNum = 0, // 积分抵现使用积分（v3.3.296l）
+    double jifenDeduct = 0, // 积分抵扣金额（realTotal 已含抵减）
   }) async {
     return post('/api/order/huiyuanzhifu', {
       'id': wenxunId,
@@ -407,6 +412,7 @@ class Api {
       if (cashierName.isNotEmpty) 'cashier_name': cashierName,
       if (wholeRate > 0) 'whole_rate': wholeRate,
       if (wholeAmount > 0) 'whole_amount': wholeAmount,
+      if (jifenNum > 0 && jifenDeduct > 0) ...{'jifen_num': jifenNum, 'jifen_deduct': jifenDeduct},
     });
   }
 
@@ -754,6 +760,28 @@ class Api {
       };
     }
     throw ApiError('${r['msg'] ?? '验券失败'}');
+  }
+
+  /// 抖音团购券「收款即核销」（v3.3.296l，需后端 tp8-retail-pay-1205v1）：
+  /// 一次请求完成 prepare+verify，返回 {amount 券面额合计(元), count, sku_title, verify_id, poi_id}
+  static Future<Map<String, dynamic>> douyinPayVerify({
+    required int wenxunId,
+    String code = '',
+    String raw = '',
+    String poiId = '',
+    int operatorId = 0,
+    String operatorName = '',
+  }) async {
+    final r = await post('/shouyin/hexiao/douyinPay', {
+      'wenxun_id': wenxunId,
+      'code': code,
+      'raw': raw,
+      'poi_id': poiId,
+      'operator_id': operatorId,
+      'operator_name': operatorName,
+    });
+    if ('${r['code']}' == '200') return r;
+    throw ApiError('${r['msg'] ?? '核销失败'}');
   }
 
   /// 抖音确认核销

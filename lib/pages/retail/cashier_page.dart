@@ -1006,7 +1006,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     // 未选会员时不出现「会员支付」，避免误点；按商户「支付方式排序」展示（v3.3.176 全场景复用）
     // v3.3.251：去掉「微信支付」「支付宝」独立选项——走星驿付付款码自动识别渠道，
     // 扫码收款一项即可（弹窗内用四个品牌图标标识）
-    final methods = ['现金', '扫码收款', if (vip != null) '会员支付']
+    final methods = ['现金', '扫码收款', '抖音核销', if (vip != null) '会员支付']
       ..sort((a, b) => order.indexOf(a).compareTo(order.indexOf(b)));
     // 0元购（v3.3.247 40元券直接扣完）：免支付方式选择，按现金落单（0 元单不弹钱箱）
     if (t <= 0) {
@@ -1029,6 +1029,8 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     String xyfOrderNo = '';
     int xyfChannel = 0;
     double mollen = 0; // 现金抹零金额（v3.3.238）
+    int jifenNum = 0; // 积分抵现（v3.3.296l）
+    double jifenDeduct = 0;
     if (picked is Map) {
       pickedMethod = '${picked['method']}';
       xyfOrderNo = '${picked['xyf_order_no'] ?? ''}';
@@ -1038,6 +1040,14 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
       if (m > 0) {
         mollen = m;
         t = double.parse((t - m).toStringAsFixed(2));
+      }
+      // 积分抵现（v3.3.296l）：弹窗带回使用积分与抵扣金额，应收相应扣减
+      final jn = (picked['jifen_num'] as num?)?.toInt() ?? 0;
+      final jd = (picked['jifen_deduct'] as num?)?.toDouble() ?? 0;
+      if (jn > 0 && jd > 0) {
+        jifenNum = jn;
+        jifenDeduct = jd;
+        t = double.parse((t - jd).toStringAsFixed(2));
       }
     } else {
       pickedMethod = picked;
@@ -1067,7 +1077,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
         await _finishOrder(lines.first['method'] as String, t,
             coupon: coupon,
             wholeRate: wRate, wholeCutAmt: wCut, wholeReprice: wReprice,
-            comboLines: lines);
+            comboLines: lines, jifenNum: jifenNum, jifenDeduct: jifenDeduct);
         return;
       }
     }
@@ -1095,7 +1105,8 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
     }
     await _finishOrder(pickedMethod, t, coupon: coupon, mollen: mollen,
         wholeRate: wRate, wholeCutAmt: wCut, wholeReprice: wReprice,
-        xyfOrderNo: xyfOrderNo, xyfChannel: xyfChannel);
+        xyfOrderNo: xyfOrderNo, xyfChannel: xyfChannel,
+        jifenNum: jifenNum, jifenDeduct: jifenDeduct);
   }
 
   /// 落单执行（v3.3.177 从 _checkout 拆出）：会员扣款 / 扫码 / 现金统一收口
@@ -1106,7 +1117,8 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
       {double coupon = 0, double mollen = 0,
        double wholeRate = 0, double wholeCutAmt = 0, bool wholeReprice = false,
        String xyfOrderNo = '', int xyfChannel = 0,
-       List<Map<String, dynamic>> comboLines = const []}) async {
+       List<Map<String, dynamic>> comboLines = const [],
+       int jifenNum = 0, double jifenDeduct = 0}) async {
     final cartPayload = <Map<String, dynamic>>[
       ...cart.map((l) => {
             'id': l.goods['id'],
@@ -1142,6 +1154,8 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
           cashierName: Session.staffName,
           wholeRate: wholeRate, // 整单折扣/改价落库（v3.3.246）
           wholeAmount: wholeCutAmt,
+          jifenNum: jifenNum, // 积分抵现落库+扣分（v3.3.296l）
+          jifenDeduct: jifenDeduct,
         );
         if (!mounted) return;
         Navigator.pop(context); // loading
@@ -1162,6 +1176,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
               mollen: mollen,
               wholeDiscount: wholeCutAmt, // 整单折扣/改价小票行（v3.3.246）
               wholeLabel: wholeReprice ? '整单改价' : (wholeRate > 0 ? '整单折扣 ${_rateText(wholeRate)}折' : ''),
+              jifenNum: jifenNum, jifenDeduct: jifenDeduct, // 积分抵扣小票行（v3.3.296l）
               cart: cart.map((l) => {'name': l.goods['title'], 'price': l.unitPrice, 'quantity': l.payNum, 'unit': l.byWeight ? l.unit : '', 'gift_qty': l.giftQty, if (l.isVipPriced) 'vip_priced': 1}).toList(),
               vipName: '${vip!['name'] ?? vip!['xm'] ?? ''}', // 会员昵称/手机号（v3.3.249）
               vipPhone: '${vip!['phone'] ?? ''}',
@@ -1196,6 +1211,8 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
         wholeRate: wholeRate, // 整单折扣/改价落库（v3.3.246）
         wholeAmount: wholeCutAmt,
         comboPay: comboLines, // 组合支付明细（v3.3.258，≥2 笔才传）
+        jifenNum: jifenNum, // 积分抵现落库+扣分（v3.3.296l）
+        jifenDeduct: jifenDeduct,
       );
       if (!mounted) return;
       Navigator.pop(context);
@@ -1218,6 +1235,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
             mollen: mollen,
             wholeDiscount: wholeCutAmt, // 整单折扣/改价小票行（v3.3.246）
             wholeLabel: wholeReprice ? '整单改价' : (wholeRate > 0 ? '整单折扣 ${_rateText(wholeRate)}折' : ''),
+            jifenNum: jifenNum, jifenDeduct: jifenDeduct, // 积分抵扣小票行（v3.3.296l）
             cart: cart.map((l) => {'name': l.goods['title'], 'price': l.unitPrice, 'quantity': l.payNum, 'unit': l.byWeight ? l.unit : '', 'gift_qty': l.giftQty, if (l.isVipPriced) 'vip_priced': 1}).toList(),
             // 选中会员时打「会员」行（v3.3.249）；余额只在会员支付分支打
             vipName: vip == null ? '' : '${vip!['name'] ?? vip!['xm'] ?? ''}',
@@ -2871,6 +2889,14 @@ class _PayDialogState extends State<RetailPayDialog> {
   bool needNewNo = false; // 上一笔已确认失败，重试换新单号
   Map? payOrder; // 成功后的支付流水行
 
+  // ===== v3.3.296l 积分抵现（100积分=1元，需选会员） =====
+  bool useJifen = false;
+  final jifenCtrl = TextEditingController();
+  // ===== v3.3.296l 抖音团购核销结算 =====
+  final dyCtrl = TextEditingController();
+  final dyFocus = FocusNode();
+  bool dyBusy = false;
+
   // ===== v3.3.258 组合支付：最多 3 笔（现金/扫码收款/会员支付），合计=应收后确认 =====
   bool comboMode = false;
   int comboScanIdx = -1; // 当前待扫/支付中的组合行下标（-1=编辑阶段）
@@ -2884,6 +2910,7 @@ class _PayDialogState extends State<RetailPayDialog> {
     '支付宝': Icons.account_balance_wallet_outlined,
     '会员支付': Icons.badge_outlined,
     '组合支付': Icons.layers_outlined,
+    '抖音核销': Icons.local_activity_outlined,
   };
   final colors = {
     '现金': PosTheme.green,
@@ -2892,6 +2919,7 @@ class _PayDialogState extends State<RetailPayDialog> {
     '支付宝': const Color(0xFF1677FF),
     '会员支付': PosTheme.accentLive,
     '组合支付': const Color(0xFF8E6BF1),
+    '抖音核销': const Color(0xFF161823),
   };
 
   // 映射缺失时给个兜底，避免再有 null 断言把整个收款弹窗打崩
@@ -2922,11 +2950,38 @@ class _PayDialogState extends State<RetailPayDialog> {
     return double.parse((widget.total - widget.total.floorToDouble()).toStringAsFixed(2));
   }
 
-  /// 抹零后应收（最低 0.01，避免 0 元单）
-  double get payable {
-    final v = widget.total - mollen;
-    return v >= 0.01 ? double.parse(v.toStringAsFixed(2)) : widget.total;
+  /// 会员可抵扣积分（wx_vip.jifen，与餐饮版同字段）
+  int get _vipJifen => int.tryParse('${widget.vip?['jifen'] ?? 0}') ?? 0;
+
+  /// 积分抵扣金额（v3.3.296l）：100积分=1元，不超过应收，且至少留 0.01 应收
+  double get jifenDeduct {
+    if (!useJifen || widget.vip == null) return 0;
+    final pts = int.tryParse(jifenCtrl.text.trim()) ?? 0;
+    if (pts <= 0) return 0;
+    var d = pts / 100.0;
+    final cap = widget.total - mollen;
+    if (d > cap) d = cap;
+    if (cap >= 0.01 && cap - d < 0.01) d = double.parse((cap - 0.01).toStringAsFixed(2));
+    return d <= 0 ? 0 : double.parse(d.toStringAsFixed(2));
   }
+
+  int get jifenNumUsed {
+    if (jifenDeduct <= 0) return 0;
+    return (int.tryParse(jifenCtrl.text.trim()) ?? 0).clamp(0, (jifenDeduct * 100).round());
+  }
+
+  /// 抵现后应收（积分抵现走全部支付方式；0 元单允许——积分/券扣完同 0 元购口径）
+  double get payable {
+    final v = widget.total - mollen - jifenDeduct;
+    return double.parse(v.toStringAsFixed(2));
+  }
+
+  /// 弹窗回传公共字段（积分抵现随单带回，调用方减应收并透传落库）
+  Map<String, dynamic> _popMap(Map<String, dynamic> extra) => {
+        ...extra,
+        'jifen_num': jifenNumUsed,
+        'jifen_deduct': jifenDeduct,
+      };
 
   double get change => (receivedVal - payable).clamp(0, double.maxFinite);
 
@@ -2969,6 +3024,9 @@ class _PayDialogState extends State<RetailPayDialog> {
   void dispose() {
     codeCtrl.dispose();
     codeFocus.dispose();
+    jifenCtrl.dispose();
+    dyCtrl.dispose();
+    dyFocus.dispose();
     super.dispose();
   }
 
@@ -3127,7 +3185,7 @@ class _PayDialogState extends State<RetailPayDialog> {
         'xyf_channel': (l['xyfChan'] as int?) ?? 0,
       });
     }
-    Navigator.pop(context, {'combo': lines});
+    Navigator.pop(context, _popMap({'combo': lines}));
   }
 
   // ==================== 扫码支付（弹窗内直接执行） ====================
@@ -3179,7 +3237,7 @@ class _PayDialogState extends State<RetailPayDialog> {
     if (comboMode && comboScanIdx >= 0 && comboScanIdx < comboLines.length) {
       return _lineAmt(comboScanIdx);
     }
-    return widget.total;
+    return payable; // v3.3.296l：积分抵现后应收（无抵现时 = total）
   }
 
   /// 确认收款（扫码类）：弹窗内直接调星驿付付款码支付 + 轮询
@@ -3227,11 +3285,11 @@ class _PayDialogState extends State<RetailPayDialog> {
       // 成功停 1.2 秒自动回传落单
       Future.delayed(const Duration(milliseconds: 1200), () {
         if (!mounted) return;
-        Navigator.pop(context, {
+        Navigator.pop(context, _popMap({
           'method': method,
           'xyf_order_no': '${o['three_order_no'] ?? o['order_no'] ?? payNo}',
           'xyf_channel': _chanOf(o),
-        });
+        }));
       });
     } on ApiError catch (e) {
       if (!mounted) return;
@@ -3275,11 +3333,11 @@ class _PayDialogState extends State<RetailPayDialog> {
             });
             Future.delayed(const Duration(milliseconds: 1200), () {
               if (!mounted) return;
-              Navigator.pop(context, {
+              Navigator.pop(context, _popMap({
                 'method': method,
                 'xyf_order_no': '${m['three_order_no'] ?? m['order_no'] ?? payNo}',
                 'xyf_channel': _chanOf(m),
-              });
+              }));
             });
             return;
           }
@@ -3328,11 +3386,11 @@ class _PayDialogState extends State<RetailPayDialog> {
             });
             Future.delayed(const Duration(milliseconds: 1200), () {
               if (!mounted) return;
-              Navigator.pop(context, {
+              Navigator.pop(context, _popMap({
                 'method': method,
                 'xyf_order_no': '${m['three_order_no'] ?? m['order_no'] ?? payNo}',
                 'xyf_channel': _chanOf(m),
-              });
+              }));
             });
             return;
           }
@@ -3388,6 +3446,8 @@ class _PayDialogState extends State<RetailPayDialog> {
         inner = _cashPanel(compact: compact, gap: gap, bigFont: bigFont);
       } else if (method == '会员支付') {
         inner = _memberPanel(compact: compact);
+      } else if (method == '抖音核销') {
+        inner = _douyinPanel(compact: compact);
       } else if (method != null) {
         inner = _scanPanel(compact: compact);
       } else {
@@ -3430,6 +3490,11 @@ class _PayDialogState extends State<RetailPayDialog> {
           SizedBox(width: compact ? 8.0 : 12.0),
           Expanded(child: SizedBox(height: tileH, child: _methodTile('组合支付'))),
         ]),
+        // 积分抵现行（v3.3.296l）：选了会员且会员有积分时出现
+        if (widget.vip != null && _vipJifen > 0) ...[
+          SizedBox(height: gap),
+          _jifenRow(compact),
+        ],
         SizedBox(height: gap),
         panel(),
         SizedBox(height: gap),
@@ -3460,12 +3525,13 @@ class _PayDialogState extends State<RetailPayDialog> {
 
   Widget _titleRow() {
     final compact = _compact;
-    final cashMollen = method == '现金' && mollen > 0;
+    final cutAmt = double.parse((mollen + jifenDeduct).toStringAsFixed(2));
+    final cashMollen = cutAmt > 0;
     return Row(children: [
       Text('收款', style: TextStyle(fontSize: compact ? 20 : 24, fontWeight: FontWeight.w800)),
       if (cashMollen) ...[
         const SizedBox(width: 10),
-        Text('已优惠 ¥${Fmt.money(mollen)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PosTheme.green)),
+        Text('已优惠 ¥${Fmt.money(cutAmt)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PosTheme.green)),
       ],
       const Spacer(),
       const Text('应收 ', style: TextStyle(fontSize: 15, color: PosTheme.textSub)),
@@ -3489,7 +3555,8 @@ class _PayDialogState extends State<RetailPayDialog> {
     final codeClean = codeCtrl.text.replaceAll(RegExp(r'[\r\n\t\s]'), '').trim();
     final codeOk = (!_isScan && !(comboMode && comboScanIdx >= 0)) ||
         RegExp(r'^\d{16,32}$').hasMatch(codeClean);
-    final enabled = method != null && phase == 'input' && codeOk &&
+    final dyOk = method != '抖音核销' || dyCtrl.text.trim().isNotEmpty;
+    final enabled = method != null && phase == 'input' && codeOk && dyOk && !dyBusy &&
         (!comboMode || comboScanIdx >= 0 || comboValid);
     if (comboMode && phase == 'input') {
       final label = comboScanIdx >= 0
@@ -3505,14 +3572,18 @@ class _PayDialogState extends State<RetailPayDialog> {
               : (comboScanIdx >= 0 ? () => _payScan() : () => _payCombo()),
           height: btnH);
     }
+    if (method == '抖音核销') {
+      return BigButton(dyBusy ? '核销中…' : '核销并收款 ¥${Fmt.money(payable)}',
+          onTap: !enabled ? null : _payDouyin, height: btnH);
+    }
     return BigButton(method == null ? '确认收款' : '确认收款 ¥${Fmt.money(payable)}',
         onTap: !enabled
             ? null
             : _isScan
                 ? () => _payScan()
-                : () => Navigator.pop(context, method == '现金' && mollen > 0
+                : () => Navigator.pop(context, _popMap(method == '现金' && mollen > 0
                     ? {'method': '现金', 'mollen': mollen}
-                    : method),
+                    : {'method': method!})),
         height: btnH);
   }
 
@@ -3567,6 +3638,177 @@ class _PayDialogState extends State<RetailPayDialog> {
         ],
       ),
     );
+  }
+
+  // ---------- 积分抵现行（v3.3.296l） ----------
+  Widget _jifenRow(bool compact) {
+    final pts = _vipJifen;
+    final deduct = jifenDeduct;
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 12, vertical: compact ? 6 : 8),
+      decoration: BoxDecoration(color: const Color(0xFFFFF8E6), borderRadius: BorderRadius.circular(10)),
+      child: Row(children: [
+        SizedBox(
+          width: 40,
+          height: 26,
+          child: Switch(
+            value: useJifen,
+            activeColor: PosTheme.amber,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            onChanged: (v) => setState(() {
+              useJifen = v;
+              if (v) {
+                // 默认全抵（不超过应收）
+                final cap = ((widget.total - mollen) * 100).round();
+                jifenCtrl.text = '${pts < cap ? pts : cap}';
+              } else {
+                jifenCtrl.clear();
+              }
+            }),
+          ),
+        ),
+        const SizedBox(width: 4),
+        const Icon(Icons.stars_outlined, size: 17, color: PosTheme.amber),
+        const SizedBox(width: 4),
+        const Text('积分抵现', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+        Flexible(
+          child: Text('（100积分=1元，可用 $pts 分）',
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: PosTheme.textSub)),
+        ),
+        const Spacer(),
+        if (useJifen) ...[
+          SizedBox(
+            width: compact ? 92 : 110,
+            height: 34,
+            child: TextField(
+              controller: jifenCtrl,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              decoration: InputDecoration(
+                hintText: '积分数量',
+                hintStyle: const TextStyle(fontSize: 12, color: PosTheme.textHint),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: Colors.grey.shade300)),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: PosTheme.amber, width: 1.5)),
+                isDense: true,
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text('抵 ¥${Fmt.money(deduct)}',
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: PosTheme.green)),
+        ],
+      ]),
+    );
+  }
+
+  // ---------- 右侧面板：抖音核销（v3.3.296l） ----------
+  Widget _douyinPanel({required bool compact}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PosField(
+            controller: dyCtrl,
+            focusNode: dyFocus,
+            autofocus: true,
+            enabled: !dyBusy,
+            label: '顾客抖音券码',
+            icon: Icons.local_activity_outlined,
+            iconColor: const Color(0xFF161823),
+            cleanScan: true,
+            fontSize: 20,
+            onSubmitted: (_) => _payDouyin(), // 扫码枪带回车：扫完直接核销
+          ),
+          const SizedBox(height: 12),
+          Text('扫顾客抖音团购券二维码或输入券码，核销后按券面额收款；面额不足应收时自动转组合支付补差',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: compact ? 13.5 : 14.5, color: PosTheme.textSub)),
+          if (errorMsg.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(errorMsg,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13.5, color: PosTheme.red, fontWeight: FontWeight.w600)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// 抖音核销并收款：一次请求 prepare+verify；面额够→直接成功落单，不够→转组合支付补差
+  Future<void> _payDouyin() async {
+    if (dyBusy) return;
+    final raw = dyCtrl.text.trim();
+    if (raw.isEmpty) {
+      setState(() => errorMsg = '请先扫顾客的抖音券码或输入券码');
+      dyFocus.requestFocus();
+      return;
+    }
+    setState(() {
+      dyBusy = true;
+      errorMsg = '';
+    });
+    try {
+      final r = await Api.douyinPayVerify(
+        wenxunId: Session.wenxunId,
+        raw: raw,
+        operatorId: Session.staffId,
+        operatorName: Session.staffName,
+      );
+      if (!mounted) return;
+      final amount = double.tryParse('${r['amount'] ?? 0}') ?? 0;
+      final vid = '${r['verify_id'] ?? ''}';
+      if (amount + 0.004 >= payable) {
+        VoiceService.instance.pay('抖音核销', payable);
+        setState(() {
+          dyBusy = false;
+          phase = 'success';
+        });
+        Future.delayed(const Duration(milliseconds: 1200), () {
+          if (!mounted) return;
+          Navigator.pop(context, _popMap({
+            'method': '抖音核销',
+            'douyin_amount': amount,
+            'verify_id': vid,
+          }));
+        });
+      } else {
+        // 券面额不足应收：抖音行视为已收，转组合支付补差（第二行预填现金差额）
+        final rest = double.parse((payable - amount).toStringAsFixed(2));
+        setState(() {
+          dyBusy = false;
+          comboMode = true;
+          comboScanIdx = -1;
+          comboActive = 1;
+          comboLines..clear()
+            ..add({'method': '抖音核销', 'amount': amount.toStringAsFixed(2), 'paid': true, 'xyfNo': vid, 'xyfChan': 0})
+            ..add({'method': '现金', 'amount': rest.toStringAsFixed(2), 'paid': false, 'xyfNo': '', 'xyfChan': 0});
+          errorMsg = '';
+        });
+      }
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        dyBusy = false;
+        errorMsg = e.message;
+      });
+      dyFocus.requestFocus();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        dyBusy = false;
+        errorMsg = '核销失败：$e';
+      });
+      dyFocus.requestFocus();
+    }
   }
 
   // ---------- 右侧面板：现金 ----------
@@ -3645,7 +3887,7 @@ class _PayDialogState extends State<RetailPayDialog> {
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: compact ? 17 : 19, color: PosTheme.textSub)),
         SizedBox(height: compact ? 8 : 12),
-        Text('¥${Fmt.money(widget.total)}',
+        Text('¥${Fmt.money(payable)}',
             style: TextStyle(fontSize: compact ? 36 : 44, fontWeight: FontWeight.w800, color: PosTheme.accentLive)),
         SizedBox(height: compact ? 8 : 12),
         Text('当前余额 ¥${Fmt.money((double.tryParse('${widget.vip?['amount'] ?? 0}') ?? 0) + (double.tryParse('${widget.vip?['gift_balance'] ?? 0}') ?? 0))}',

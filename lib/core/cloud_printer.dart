@@ -342,6 +342,8 @@ class CloudPrinter {
     double mollen = 0, // 现金抹零金额（v3.3.238，>0 时打「抹零优惠」行）
     double wholeDiscount = 0, // 整单优惠总额（折扣优惠额或改价差额，v3.3.246）
     String wholeLabel = '', // 整单优惠标签（「整单折扣 8.5折」/「整单改价」，v3.3.246）
+    int jifenNum = 0, // 积分抵现使用积分（v3.3.296l，>0 时打积分抵扣行）
+    double jifenDeduct = 0, // 积分抵扣金额
     String vipName = '', // 会员昵称（v3.3.249，选中会员时打「会员」行）
     String vipPhone = '', // 会员手机号
     double? vipBalance, // 会员支付后剩余金额（v3.3.249，仅会员支付传，后端 balance）
@@ -373,14 +375,15 @@ class CloudPrinter {
       }
     }
     sb.writeln('--------------------------------');
-    final hasCut = coupon > 0 || mollen > 0 || wholeDiscount > 0;
+    final hasCut = coupon > 0 || mollen > 0 || wholeDiscount > 0 || jifenDeduct > 0;
     if (hasCut) {
-      // 商品合计 → 整单折扣/改价 → 优惠券 → 抹零 → 实收合计
-      sb.writeln('商品合计: ¥${Fmt.money(total + coupon + wholeDiscount + mollen)}');
+      // 商品合计 → 整单折扣/改价 → 优惠券 → 积分抵扣 → 抹零 → 实收合计
+      sb.writeln('商品合计: ¥${Fmt.money(total + coupon + wholeDiscount + mollen + jifenDeduct)}');
       if (wholeDiscount > 0 && wholeLabel.isNotEmpty) {
         sb.writeln('$wholeLabel: -¥${Fmt.money(wholeDiscount)}');
       }
       if (coupon > 0) sb.writeln('优惠券: -¥${Fmt.money(coupon)}');
+      if (jifenDeduct > 0) sb.writeln('积分抵扣: $jifenNum分 (-¥${Fmt.money(jifenDeduct)})');
       if (mollen > 0) sb.writeln('抹零优惠: -¥${Fmt.money(mollen)}');
       sb.writeln('<B>合计: ¥${Fmt.money(total)}</B>');
     } else {
