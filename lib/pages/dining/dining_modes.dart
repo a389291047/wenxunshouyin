@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'dining_page.dart';
+import '../retail/cashier_page.dart' show RetailPayDialog;
 import '../../core/api.dart';
 import '../../core/clear_pin.dart';
 import '../../core/cloud_printer.dart';
@@ -734,17 +735,22 @@ class _GuazhangDialogState extends State<GuazhangDialog> {
 
   Future<void> _settle(Map row) async {
     final amount = double.tryParse('${row['amount']}') ?? 0;
-    // v3.3.230：核销统一走星驿付扫码收款（与零售收款同一套流程），
-    // 移除现金核销——扫码成功即真实到账，再确认核销台账。
-    final scan = await showXyfScanPayDialog(context,
-        amount: amount, title: '挂账核销 · 扫码收款', bizType: 'dining');
-    if (scan == null || !mounted) return;
-    const pay = '扫码收款';
-    final ok = await confirm(context, '确认核销', '扫码收款 ¥${Fmt.money(amount)} 已到账，核销本笔挂账？');
-    if (!ok || !mounted) return;
+    // v3.3.303v：核销收款复用零售版 RetailPayDialog（统一视觉与交互），只给「扫码收款」方式；
+    // 弹窗内扫码成功（星驿付 dining 通道）自动回传，这里直接核销台账
+    final pay = await showDialog<Map>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => RetailPayDialog(
+        total: amount,
+        methods: const ['扫码收款'],
+        bizType: 'dining',
+        showCombo: false,
+      ),
+    );
+    if (pay == null || !mounted) return;
     loadingDialog(context, '核销中…');
     try {
-      final r = await Api.guazhangSettle(id: int.tryParse('${row['id']}') ?? 0, payType: pay);
+      final r = await Api.guazhangSettle(id: int.tryParse('${row['id']}') ?? 0, payType: '扫码收款');
       if (!mounted) return;
       Navigator.pop(context); // loading
       if ('${r['code']}' == '200') {
