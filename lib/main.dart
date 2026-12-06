@@ -211,6 +211,22 @@ class WenxunPosApp extends StatefulWidget {
 }
 
 class _WenxunPosAppState extends State<WenxunPosApp> {
+  bool _painted = false; // 首帧渲染探针（v3.3.301b）：区分「没画出来」vs「画了但被别的窗口挡住」
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      _painted = true;
+      await BootLog.write('首帧已渲染');
+    });
+    Timer(const Duration(seconds: 8), () async {
+      if (!_painted) {
+        await BootLog.write('警告: 启动8秒仍无首帧——渲染层未出画面（GPU/合成器问题嫌疑）');
+      }
+    });
+  }
+
   /// 桌面端按窗口宽度自适应整体缩放（v3.3.187）：
   /// 参考稳讯另一套收银系统的小屏适配——小屏收银机（1024/1280 宽）
   /// 自动缩小整体字号让内容显示更完整，大屏保持原样。
