@@ -2976,6 +2976,10 @@ class _PayDialogState extends State<RetailPayDialog> {
   double wholeRate = 0; // 整单折扣（8.5=8.5折，0 无；与改价互斥）
   double wholePrice = 0; // 整单改价（>0 直接按此收款；与折扣互斥）
   Map? coupon; // 选用的优惠券 {id,title,amount,min}
+  // ===== v3.3.303r 免单：权限码内置面板（不再二次弹窗） =====
+  String freePwd = '';
+  String freeErr = '';
+  bool freeBusy = false;
   Map? dlgVip; // 弹窗内选中的会员（enableVipPicker 时用，v3.3.303l）
 
   /// 生效会员：弹窗内选择（餐饮）或调用方传入（零售）
@@ -3677,20 +3681,120 @@ class _PayDialogState extends State<RetailPayDialog> {
     return s;
   }
 
-  /// 免单面板（v3.3.303l）
+  /// 免单面板（v3.3.303l；v3.3.303r 权限码数字键盘内置面板，不再二次弹窗）
   Widget _freePanel({required bool compact}) {
+    Widget keyBtn(String k, {VoidCallback? onTap}) {
+      final enabled = onTap != null;
+      return InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          height: compact ? 42.0 : 50.0,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: enabled ? const Color(0xFFF2F3F7) : const Color(0xFFF7F8FA),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: k == '<'
+              ? const Icon(Icons.backspace_outlined, size: 19, color: PosTheme.textSub)
+              : Text(k, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w600)),
+        ),
+      );
+    }
+
     return Center(
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(Icons.money_off_outlined, size: compact ? 40 : 46, color: const Color(0xFF8E6BF1)),
-        SizedBox(height: compact ? 8 : 12),
-        Text('整单免单', style: TextStyle(fontSize: compact ? 18 : 20, fontWeight: FontWeight.w800)),
-        SizedBox(height: compact ? 6 : 10),
-        Text('本单 ¥${Fmt.money(payable)} 全部免收，落单金额为 0 元',
-            style: TextStyle(fontSize: compact ? 13.5 : 14.5, color: PosTheme.textSub)),
-        SizedBox(height: compact ? 6 : 8),
-        Text('确认免单需输入权限密码（与现金充值相同）',
-            style: TextStyle(fontSize: compact ? 12 : 13, color: PosTheme.textHint)),
-      ]),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 330),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(Icons.money_off_outlined, size: compact ? 22 : 26, color: const Color(0xFF8E6BF1)),
+            const SizedBox(width: 8),
+            Text('整单免单 · ¥${Fmt.money(payable)} 全部免收，落单 0 元',
+                style: TextStyle(fontSize: compact ? 14 : 15.5, fontWeight: FontWeight.w700)),
+          ]),
+          SizedBox(height: compact ? 10 : 14),
+          // 权限密码：6 位圆点显示框
+          Container(
+            height: compact ? 46.0 : 52.0,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: freeErr.isNotEmpty ? PosTheme.accent : PosTheme.line),
+            ),
+            child: Row(children: [
+              const Icon(Icons.lock_outline, size: 18, color: PosTheme.textHint),
+              const SizedBox(width: 10),
+              Expanded(
+                child: freePwd.isEmpty
+                    ? const Text('免单需权限密码（6位数字，与现金充值相同）',
+                        style: TextStyle(fontSize: 12.5, color: PosTheme.textHint))
+                    : Row(mainAxisAlignment: MainAxisAlignment.start, children: [
+                        for (var i = 0; i < 6; i++) ...[
+                          if (i > 0) const SizedBox(width: 9),
+                          Container(
+                            width: 11, height: 11,
+                            decoration: BoxDecoration(
+                              color: i < freePwd.length ? PosTheme.textMain : Colors.transparent,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: PosTheme.textHint, width: 1.2),
+                            ),
+                          ),
+                        ],
+                      ]),
+              ),
+              if (freePwd.isNotEmpty)
+                InkWell(
+                  onTap: () => setState(() => freePwd = ''),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    child: Text('清空', style: TextStyle(fontSize: 12.5, color: PosTheme.textSub)),
+                  ),
+                ),
+            ]),
+          ),
+          if (freeErr.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(freeErr, style: const TextStyle(fontSize: 12.5, color: PosTheme.accent)),
+          ],
+          SizedBox(height: compact ? 10 : 14),
+          // 九宫格数字键盘
+          for (final row in [
+            ['1', '2', '3'],
+            ['4', '5', '6'],
+            ['7', '8', '9'],
+            ['C', '0', '<'],
+          ])
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(children: [
+                for (final k in row)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: keyBtn(
+                        k,
+                        onTap: (k == 'C' && freePwd.isNotEmpty) ||
+                            (k == '<' && freePwd.isNotEmpty) ||
+                            (k != 'C' && k != '<' && freePwd.length < 6)
+                            ? () => setState(() {
+                                  if (k == 'C') {
+                                    freePwd = '';
+                                  } else if (k == '<') {
+                                    if (freePwd.isNotEmpty) freePwd = freePwd.substring(0, freePwd.length - 1);
+                                  } else if (freePwd.length < 6) {
+                                    freePwd += k;
+                                  }
+                                  freeErr = '';
+                                })
+                            : null,
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
+        ]),
+      ),
     );
   }
 
@@ -3916,18 +4020,23 @@ class _PayDialogState extends State<RetailPayDialog> {
       return BigButton(dyBusy ? '核销中…' : '核销并收款 ¥${Fmt.money(payable)}',
           onTap: !enabled ? null : _payDouyin, height: btnH);
     }
-    // v3.3.303o 免单：整单 0 元落单；需输入权限密码（与现金充值同一套云端密码），
-    // 前端先校验一次给即时反馈，密码随单传后端再验（防绕过客户端）
+    // v3.3.303r 免单：权限码在面板内输入（不再二次弹窗），按钮直接校验并落单
     if (method == '免单') {
-      return BigButton('确认免单',
-          onTap: phase == 'input'
+      return BigButton(
+          freeBusy ? '校验中…' : (freePwd.length == 6 ? '确定免单' : '确认免单（先输 6 位权限码）'),
+          onTap: (phase == 'input' && freePwd.length == 6 && !freeBusy)
               ? () async {
-                  final pwd = await showPinCodeDialog(context,
-                      title: '免单需要权限密码',
-                      sub: '请输入当前收银员的权限密码（与现金充值/退款密码相同）');
-                  if (pwd == null || pwd.isEmpty || !mounted) return;
-                  if (!context.mounted) return;
-                  Navigator.pop(context, _popMap({'method': '免单', 'quanxian_password': pwd}));
+                  setState(() => freeBusy = true);
+                  final r = await ClearPin.verify(freePwd);
+                  if (!mounted) return;
+                  if (!r.ok) {
+                    setState(() {
+                      freeBusy = false;
+                      freeErr = r.msg.isEmpty ? '权限密码错误' : r.msg;
+                    });
+                    return;
+                  }
+                  Navigator.pop(context, _popMap({'method': '免单', 'quanxian_password': freePwd}));
                 }
               : null,
           height: btnH);
