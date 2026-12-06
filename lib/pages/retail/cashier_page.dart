@@ -3470,10 +3470,10 @@ class _PayDialogState extends State<RetailPayDialog> {
     final size = MediaQuery.of(context).size;
     final compact = _compact;
     final wide = !compact; // 宽屏：左侧方式卡竖排 + 右侧操作面板
-    final dialogW = wide ? 900.0 : (size.width - 32).clamp(320.0, 660.0);
+    final dialogW = wide ? 980.0 : (size.width - 32).clamp(320.0, 720.0);
     final pad = compact ? 16.0 : 24.0;
     final gap = compact ? 10.0 : 14.0;
-    final tileH = compact ? 70.0 : 78.0; // 方式卡加高，触屏更好点（v3.3.251）
+    final tileH = compact ? 88.0 : 100.0; // 方式卡竖排（图标上/文字下，v3.3.303j），触屏更好点
     final btnH = compact ? 52.0 : 62.0;
     final bigFont = compact ? 24.0 : 30.0;
     // 操作面板固定高度（按现金面板满配高度预留：实收行+快捷键+NumKeypad 56×4），
@@ -4217,50 +4217,42 @@ class _PayDialogState extends State<RetailPayDialog> {
     return Opacity(
       opacity: _busy && !on ? 0.45 : 1,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         onTap: (disabled || _busy) ? null : () => _pick(m),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
             color: on ? _colorOf(m).withOpacity(0.1) : const Color(0xFFF7F8FA),
             border: Border.all(color: on ? _colorOf(m) : Colors.transparent, width: 2),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
           ),
-          // 扫码收款：四个品牌图标排一起 + 文字（星驿付自动识别渠道）
-          child: m == '扫码收款'
-              ? LayoutBuilder(builder: (context, box) {
-                  if (box.maxWidth < 200) {
-                    // 紧凑格：图标一行 + 文字一行（图标按格宽自适应，最窄 14px 不溢出）
-                    final isz = ((box.maxWidth - 36) / 4).clamp(14.0, 26.0);
-                    return Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        for (final p in _payBrandAssets) ...[
-                          _brandIcon(p, isz),
-                          const SizedBox(width: 3),
-                        ],
-                      ]),
-                      const SizedBox(height: 4),
-                      Text('扫码收款', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: PosTheme.textMain)),
+          // v3.3.303j 统一竖排：图标在上、文字在下（扫码收款=四个品牌图标一行），选中 ✓ 在右上角
+          child: Stack(children: [
+            Center(
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                if (m == '扫码收款')
+                  LayoutBuilder(builder: (context, box) {
+                    // 品牌图标按格宽自适应（最窄 16px 不溢出）
+                    final isz = ((box.maxWidth - 36) / 4).clamp(16.0, 28.0);
+                    return Row(mainAxisSize: MainAxisSize.min, children: [
+                      for (final p in _payBrandAssets) ...[
+                        _brandIcon(p, isz),
+                        const SizedBox(width: 3),
+                      ],
                     ]);
-                  }
-                  return Row(children: [
-                    for (final p in _payBrandAssets) ...[
-                      _brandIcon(p, 22),
-                      const SizedBox(width: 2),
-                    ],
-                    const SizedBox(width: 5),
-                    Expanded(child: Text('扫码收款', maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: PosTheme.textMain))),
-                    if (on) const Icon(Icons.check_circle, size: 18, color: PosTheme.green),
-                  ]);
-                })
-              : Row(children: [
-            _methodIcon(m, size: compact ? 28 : 32, color: disabled ? PosTheme.textHint : _colorOf(m)),
-            const SizedBox(width: 8),
-            Expanded(child: Text(m + (disabled ? '（未选会员）' : ''),
-                maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: compact ? 16 : 17, fontWeight: FontWeight.w700, color: disabled ? PosTheme.textHint : PosTheme.textMain))),
-            if (on) const Icon(Icons.check_circle, size: 20, color: PosTheme.green),
+                  })
+                else
+                  _methodIcon(m, size: compact ? 30 : 36, color: disabled ? PosTheme.textHint : _colorOf(m)),
+                const SizedBox(height: 7),
+                Text(m, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: compact ? 14 : 15.5, fontWeight: FontWeight.w700,
+                        color: disabled ? PosTheme.textHint : PosTheme.textMain)),
+                if (disabled)
+                  const Text('未选会员', style: TextStyle(fontSize: 10.5, color: PosTheme.textHint)),
+              ]),
+            ),
+            if (on)
+              const Positioned(top: 5, right: 5,
+                  child: Icon(Icons.check_circle, size: 18, color: PosTheme.green)),
           ]),
         ),
       ),
