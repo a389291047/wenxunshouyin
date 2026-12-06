@@ -1725,7 +1725,9 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
             ]),
           ),
           const SizedBox(width: 12),
-          _cardPriceText(g, 1.0, fontSize: 15, weighted: false, small: true),
+          // Flexible 包住（v3.3.303f 修复）：_cardPriceText 内部是带 Flexible 的 Row（v3.3.293h 吊牌价划线引入），
+          // 裸放外层 Row 会拿到无限宽度约束 → RenderFlex unbounded 崩溃，搜索结果列表整个渲染失败
+          Flexible(child: _cardPriceText(g, 1.0, fontSize: 15, weighted: false, small: true)),
           const SizedBox(width: 8),
           Icon(Icons.add_circle_outline_rounded, size: 24, color: PosTheme.accentLive),
         ]),
