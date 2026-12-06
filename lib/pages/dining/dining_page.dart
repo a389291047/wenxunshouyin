@@ -22,7 +22,7 @@ import '../../ui/vip_recharge.dart';
 import '../../ui/widgets.dart';
 import '../../ui/xyf_scan_pay.dart';
 import 'dining_modes.dart';
-import '../retail/cashier_page.dart' show RetailCashierPage, RetailGoodsImage;
+import '../retail/cashier_page.dart' show RetailCashierPage, RetailGoodsImage, RetailPayDialog, PaySuccessDialog;
 
 /// 餐饮版 · 点餐主页（中餐 / 面馆 / 快餐通用）
 /// 桌台模式：桌台图 → 开台 → 点菜/加菜 → 结账 → 云打印
@@ -2293,13 +2293,60 @@ class _TableBillDialogState extends State<_TableBillDialog> {
       // 取消扫码 或 点「完整结账」→ 继续走下面的完整弹窗
     }
 
-    // 1. 合并弹窗（v3.3.143，v3.3.144 会员选择内置于弹窗右卡）：一次操作完成
-    final adj = await showDialog<Map>(
+    // 1. 收款弹窗（v3.3.303l 复用零售版 RetailPayDialog：竖排方式卡+弹窗内扫码收款，
+    //    内置选会员/整单折扣/整单改价/优惠券/挂账/免单/附加费用/发票；成功后 N 秒自动关闭）
+    final adj0 = await showDialog<Map>(
       context: context,
-      builder: (_) => _SettlePayDialog(goodsTotal: billTotal, vip: vip, initialRemark: orderRemark),
+      builder: (_) => RetailPayDialog(
+        total: billTotal,
+        vip: vip,
+        methods: const ['扫码收款', '现金', '会员支付', '挂账', '免单'],
+        defaultMethod: (quickMethod == '现金')
+            ? '现金'
+            : (quickMethod == '会员余额' ? '会员支付' : '扫码收款'),
+        bizType: 'dining',
+        showCombo: false,
+        enableVipPicker: true,
+        enableWholeAdjust: true,
+        enableCoupon: true,
+        showFees: true,
+        showInvoice: true,
+      ),
     );
-    if (adj == null || !mounted) return;
-    return _settleExec(adj);
+    if (adj0 == null || !mounted) return;
+    return _settleExec(_diningAdjFromRetail(adj0));
+  }
+
+  /// 零售弹窗回传 → 餐饮结算参数（v3.3.303l）：方式名映射 + 字段对齐 _settleExec
+  Map _diningAdjFromRetail(Map r) {
+    final m0 = '${r['method'] ?? ''}';
+    // 零售弹窗「会员支付」= 餐饮落单口径「会员余额」；其余（扫码收款/现金/挂账/免单）直通
+    final payType = m0 == '会员支付' ? '会员余额' : m0;
+    final wholeRate = (r['whole_rate'] as double?) ?? 0;
+    return {
+      'final': (r['payable'] as double?) ?? billTotal,
+      'kaitai_fee': (r['fee_kaitai'] as double?) ?? 0.0,
+      'tea_fee': (r['fee_tea'] as double?) ?? 0.0,
+      'service_fee': (r['fee_service'] as double?) ?? 0.0,
+      'box_fee': (r['fee_box'] as double?) ?? 0.0,
+      'discount_rate': wholeRate > 0 ? wholeRate : 10.0,
+      'quiling': (r['mollen'] as double?) ?? 0.0,
+      'jifen_num': (r['jifen_num'] as int?) ?? 0,
+      'jifen_deduct': (r['jifen_deduct'] as double?) ?? 0.0,
+      'invoice_title': '${r['invoice_title'] ?? ''}',
+      'invoice_no': '${r['invoice_no'] ?? ''}',
+      'order_remark': orderRemark,
+      'method': payType,
+      'vip': (r['vip'] as Map?) ?? vip,
+      'cash_received': (r['cash_received'] as double?) ?? 0.0,
+      'cash_change': (r['cash_change'] as double?) ?? 0.0,
+      'xyf_order_no': '${r['xyf_order_no'] ?? ''}',
+      'xyf_channel': (r['xyf_channel'] as int?) ?? 0,
+      'scan_paid': m0 == '扫码收款',
+      'coupon_title': '${r['coupon_title'] ?? ''}',
+      'coupon_deduct': (r['coupon_deduct'] as double?) ?? 0.0,
+      'whole_cut': (r['whole_cut'] as double?) ?? 0.0,
+    };
   }
 
   /// 结算执行（v3.3.164 从 _settle 拆出）：adj = 结账弹窗 / 快捷扫码带回的参数
@@ -2416,6 +2463,12 @@ class _TableBillDialogState extends State<_TableBillDialog> {
         if (serviceFee > 0) extra.add('服务费: ¥${Fmt.money(serviceFee)}');
         if (boxFee > 0) extra.add('餐盒费: ¥${Fmt.money(boxFee)}');
         if (discountRate != 10) extra.add('整单折扣: $discountRate 折');
+        if ((adj['whole_cut'] as double?) != null && (adj['whole_cut'] as double) > 0 && discountRate == 10) {
+          extra.add('整单优惠: -¥${Fmt.money(adj['whole_cut'] as double)}');
+        }
+        if ((adj['coupon_deduct'] as double?) != null && (adj['coupon_deduct'] as double) > 0) {
+          extra.add('优惠券${adj['coupon_title']}: -¥${Fmt.money(adj['coupon_deduct'] as double)}');
+        }
         if (quiling > 0) extra.add('抹零: -¥${Fmt.money(quiling)}');
         if (jifenNum > 0) extra.add('积分抵扣: $jifenNum 分 (-¥${Fmt.money(jifenDeduct)})');
         if (picked == '现金' && cashRecv > 0) extra.add('实收现金: ¥${Fmt.money(cashRecv)}　找零: ¥${Fmt.money(cashChange)}');
@@ -2439,27 +2492,11 @@ class _TableBillDialogState extends State<_TableBillDialog> {
         }
         // 现金结算自动弹钱箱（v3.3.202，异步不阻塞收银）
         CashDrawer.autoOpen(picked);
-        // 用 navigator.context 打开成功弹窗（本 State 已随账单弹窗销毁），
-        // "完成"按钮用弹窗自己的 dctx 关闭自己
-        showDialog(context: navigator.context, barrierDismissible: false, builder: (dctx) => Dialog(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Container(width: 72, height: 72, decoration: BoxDecoration(color: PosTheme.green.withOpacity(0.12), shape: BoxShape.circle),
-                  child: const Icon(Icons.check, size: 40, color: PosTheme.green)),
-              const SizedBox(height: 18),
-              const Text('结账成功', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 10),
-              Text('¥${Fmt.money(total)} · $picked', style: const TextStyle(fontSize: 17, color: PosTheme.textSub)),
-              if (picked == '现金' && cashRecv > 0)
-                Text('实收 ¥${Fmt.money(cashRecv)} · 找零 ¥${Fmt.money(cashChange)}',
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFF22B573))),
-              if (orderSn.isNotEmpty) Text('单号 $orderSn', style: const TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
-              const SizedBox(height: 20),
-              SizedBox(width: 220, child: BigButton('完成', onTap: () => Navigator.pop(dctx), height: 46)),
-            ]),
-          ),
-        ));
+        // 结账成功弹窗（v3.3.303l 复用零售 PaySuccessDialog：N 秒自动关闭，设置页可配 5~60 秒）
+        showDialog(
+            context: navigator.context,
+            barrierDismissible: false,
+            builder: (_) => PaySuccessDialog(orderNo: orderSn, total: total, method: picked));
       } else {
         toast(context, '${r['msg'] ?? '结算失败'}', error: true);
       }
