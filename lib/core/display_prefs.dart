@@ -31,6 +31,8 @@ class DisplayPrefs {
     cartNewestFirst.value = sp.getBool(prefCartNewestFirst) ?? false;
     marketDirectPay.value = sp.getBool(prefMarketDirectPay) ?? true;
     showVipBadge.value = sp.getBool(prefShowVipBadge) ?? true;
+    final ac = sp.getInt(prefPayAutoClose) ?? 10;
+    payAutoClose.value = payAutoCloseItems.contains(ac) ? ac : 10;
     await _loadGoodsSort(sp);
   }
 
@@ -92,6 +94,18 @@ class DisplayPrefs {
   // ===== 购物车排序（v3.3.243）：false=顺序（先点的在前），true=倒序（最后点的在最上） =====
   static const prefCartNewestFirst = 'cart_newest_first';
   static final ValueNotifier<bool> cartNewestFirst = ValueNotifier(false);
+
+  /// 收款成功弹窗自动关闭（v3.3.303k）：秒数档位 5/10/20/30/45/60，默认 10；
+  /// 收款成功提示 N 秒后自动回到收银页（扫码枪连续收银场景），点「继续收银」立即关
+  static const prefPayAutoClose = 'display_pay_auto_close';
+  static final ValueNotifier<int> payAutoClose = ValueNotifier(10);
+  static const payAutoCloseItems = [5, 10, 20, 30, 45, 60];
+
+  static Future<void> setPayAutoClose(int v) async {
+    payAutoClose.value = payAutoCloseItems.contains(v) ? v : 10;
+    final sp = await SharedPreferences.getInstance();
+    await sp.setInt(prefPayAutoClose, payAutoClose.value);
+  }
 
   /// 购物车显示排序开关（仅影响列表显示顺序，落单/小票/挂单保持原顺序）
   static Future<void> setCartNewestFirst(bool v) async {

@@ -1197,13 +1197,42 @@ class _FreshCashierPageState extends State<FreshCashierPage> {
 }
 
 // ==================== 生鲜收款成功弹窗（绿色版） ====================
-class _FreshSuccessDialog extends StatelessWidget {
+class _FreshSuccessDialog extends StatefulWidget {
   final String orderNo;
   final double total;
   final String method;
   const _FreshSuccessDialog({required this.orderNo, required this.total, required this.method});
   @override
+  State<_FreshSuccessDialog> createState() => _FreshSuccessDialogState();
+}
+
+class _FreshSuccessDialogState extends State<_FreshSuccessDialog> {
+  Timer? _timer;
+  int _left = 10; // 倒计时剩余秒（v3.3.303k，设置页可配 5/10/20/30/45/60）
+
+  @override
+  void initState() {
+    super.initState();
+    // 收款成功弹窗自动关闭（v3.3.303k）：N 秒后自动回收银页，点「继续收银」立即关
+    _left = DisplayPrefs.payAutoClose.value.clamp(5, 60);
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() => _left--);
+      if (_left <= 0 && Navigator.of(context).canPop()) Navigator.pop(context);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final orderNo = widget.orderNo;
+    final total = widget.total;
+    final method = widget.method;
     return Dialog(
       backgroundColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
@@ -1231,6 +1260,8 @@ class _FreshSuccessDialog extends StatelessWidget {
             width: 280,
             child: BigButton('继续收银', onTap: () => Navigator.pop(context), height: 56, color: FreshColors.accent),
           ),
+          const SizedBox(height: 10),
+          Text('$_left 秒后自动关闭', style: const TextStyle(fontSize: 12, color: PosTheme.textHint)),
         ]),
       ),
     );

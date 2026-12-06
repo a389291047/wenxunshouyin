@@ -1725,6 +1725,26 @@ class _SettingsPageState extends State<SettingsPage> {
         ]),
       ),
       const SizedBox(height: 8),
+      // 3.5 收款成功弹窗自动关闭（v3.3.303k）：零售/生鲜/商超通用
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+        decoration: BoxDecoration(color: const Color(0xFFF7F8FA), borderRadius: BorderRadius.circular(10)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('收款成功弹窗自动关闭', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 3),
+          const Text('收款成功提示 N 秒后自动回到收银页，适合扫码枪连续收银不用点「继续收银」；点按钮可立即关闭。改动即时生效，保存在本机。',
+              style: TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
+          const SizedBox(height: 8),
+          ValueListenableBuilder<int>(
+            valueListenable: DisplayPrefs.payAutoClose,
+            builder: (context, cur, __) => Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final s in DisplayPrefs.payAutoCloseItems)
+                _autoCloseOpt(s, cur),
+            ]),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 8),
       // 4. 商品图片每行显示个数（零售收银页商品网格）
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
@@ -1897,9 +1917,28 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// 收款成功自动关闭档位 chip（v3.3.303k）
+  Widget _autoCloseOpt(int sec, int cur) {
+    final on = cur == sec;
+    return InkWell(
+      onTap: () => DisplayPrefs.setPayAutoClose(sec),
+      borderRadius: BorderRadius.circular(9),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: on ? PosTheme.accentLive : Colors.white,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: on ? PosTheme.accentLive : PosTheme.line, width: on ? 1.5 : 1),
+        ),
+        child: Text('$sec 秒', style: TextStyle(
+            fontSize: 13.5, fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+            color: on ? Colors.white : PosTheme.textMain)),
+      ),
+    );
+  }
+
   /// 商品排序选项 chip（v3.3.266）
-  Widget _sortOpt(String key, String label, String cur) {
-    final on = cur == key;
+  Widget _sortOpt(String key, String label, String cur) {    final on = cur == key;
     return InkWell(
       onTap: () => DisplayPrefs.setGoodsSort(key),
       borderRadius: BorderRadius.circular(9),

@@ -4856,11 +4856,27 @@ class _SuccessDialog extends StatefulWidget {
 }
 
 class _SuccessDialogState extends State<_SuccessDialog> {
+  Timer? _timer;
+  int _left = 10; // 倒计时剩余秒（v3.3.303k，设置页可配 5/10/20/30/45/60）
+
   @override
   void initState() {
     super.initState();
     // 语音播报收款成功（设置页可关闭）
     VoiceService.instance.pay(widget.method, widget.total);
+    // 收款成功弹窗自动关闭（v3.3.303k）：N 秒后自动回收银页，点「继续收银」立即关
+    _left = DisplayPrefs.payAutoClose.value.clamp(5, 60);
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() => _left--);
+      if (_left <= 0 && Navigator.of(context).canPop()) Navigator.pop(context);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
   }
 
   @override
@@ -4895,6 +4911,8 @@ class _SuccessDialogState extends State<_SuccessDialog> {
             width: 280,
             child: BigButton('继续收银', onTap: () => Navigator.pop(context), height: 56),
           ),
+          const SizedBox(height: 10),
+          Text('$_left 秒后自动关闭', style: const TextStyle(fontSize: 12, color: PosTheme.textHint)),
         ]),
       ),
     );
