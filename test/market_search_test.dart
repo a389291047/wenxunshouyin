@@ -86,4 +86,44 @@ void main() {
     await t.pump();
     expect(find.textContaining('搜索结果'), findsNothing);
   });
+
+  testWidgets('触屏键盘展开（kbOpen）时搜索结果行正常渲染', (t) async {
+    await t.binding.setSurfaceSize(const Size(1108, 680));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    SharedPreferences.setMockInitialValues({
+      'goods_cache_1': jsonEncode({'fp': '', 'cat': [], 'goods': goods}),
+      'retail_touch_kb': true, // 触屏键盘本机记忆展开（商户截图场景）
+    });
+    Session.hangye = 4;
+    Session.wenxunId = 1;
+    Session.token = '';
+    Session.shopName = '测试店';
+    await t.pumpWidget(const MaterialApp(home: Scaffold(body: RetailCashierPage())));
+    await t.pump();
+    await t.pump();
+    expect(t.takeException(), isNull);
+
+    await t.enterText(find.byType(TextField), 'kl');
+    await t.pump();
+    expect(t.takeException(), isNull);
+    expect(find.textContaining('搜索结果'), findsOneWidget);
+    // kl 命中的商品行必须真实渲染出来（名称 + 价格可见）
+    expect(find.text('可口可乐'), findsOneWidget);
+  });
+
+  testWidgets('商超底栏改版（v3.3.303g）：整单折扣/改价 + 优惠券 + 收款内嵌件数金额', (t) async {
+    // 购物车预置两件商品（通过扫码入口逻辑太重，直接用 _add 不行——走 UI：搜后点选）
+    await pumpCashier(t);
+    await t.enterText(find.byType(TextField), '可乐');
+    await t.pump();
+    await t.tap(find.text('可口可乐'));
+    await t.pump();
+    // 底栏三键齐全
+    expect(find.text('整单折扣'), findsOneWidget);
+    expect(find.text('整单改价'), findsOneWidget);
+    expect(find.text('优惠券'), findsOneWidget);
+    // 收款按钮内嵌金额（零售版样式），件数角标存在
+    expect(find.text('共 1 件'), findsOneWidget);
+    expect(find.textContaining('收款'), findsWidgets);
+  });
 }

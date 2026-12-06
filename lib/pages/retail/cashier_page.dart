@@ -1839,63 +1839,111 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
   }
 
   /// 商超版底部汇总条：清空/挂单 + 合计大字 + 收款（v3.3.282 替代原右侧结算栏）
+  /// 商超版底栏（v3.3.303g 改版，对齐零售版 v3.3.292 风格）：
+  /// 上排 = 会员条 | 清空 | 挂单 | 整单折扣 | 整单改价 | 收款按钮（件数左上角角标 + 金额内嵌）；
+  /// 下排 = 优惠券全宽按钮；生效优惠标签行仅在用券/整单优惠时显示（点 × 清除）
   Widget _marketBottomBar() {
+    final hasOffer = coupon != null || wholeRate > 0 || wholePrice > 0;
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: PosTheme.line)),
         color: Colors.white,
       ),
-      child: Row(children: [
-        // 会员条（v3.3.286 移到底栏）：未选=选择会员按钮；已选=手机号+余额+充值+关闭
-        _marketVipBar(),
-        const SizedBox(width: 10),
-        // 清空 / 挂单（紧凑）
-        SizedBox(
-          width: 92, height: 48,
-          child: BigButton('清空', onTap: cart.isEmpty ? null : _clearCart,
-              color: const Color(0xFFF2F3F7), textColor: PosTheme.textSub, height: 48),
-        ),
-        const SizedBox(width: 8),
-        SizedBox(
-          width: 92, height: 48,
-          child: BigButton(
-            holds.isEmpty ? '挂单' : (cart.isEmpty ? '取单 ${holds.length}' : '挂单 ${holds.length}'),
-            onTap: (cart.isEmpty && holds.isEmpty) ? null : _holdTap,
-            color: PosTheme.tint, textColor: PosTheme.accentLive, height: 48),
-        ),
-        const SizedBox(width: 16),
-        // 合计（活动条 + 金额，主视觉在底栏中央）
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Text('共 $count 件   ', style: const TextStyle(fontSize: 14, color: PosTheme.textSub)),
-                Text('合计 ', style: const TextStyle(fontSize: 15, color: PosTheme.textSub)),
-                if (couponApplied > 0 || wholeCut > 0 || wholeRepriceCut > 0) ...[
-                  Text('¥${Fmt.money(total)}',
-                      style: const TextStyle(fontSize: 16, color: PosTheme.textHint, decoration: TextDecoration.lineThrough)),
-                  const SizedBox(width: 8),
-                ],
-                Text('¥${Fmt.money(payable)}',
-                    style: TextStyle(fontSize: 34, color: PosTheme.accentLive, fontWeight: FontWeight.w800)),
-                const SizedBox(width: 10),
+      child: Column(children: [
+        // 生效优惠标签行（零售版同款）
+        if (hasOffer)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (coupon != null)
+                  _wholeTag(
+                      couponApplied > 0
+                          ? '${coupon!['title']} -¥${Fmt.money(couponApplied)}'
+                          : '${coupon!['title']} 未达门槛',
+                      () => setState(() => coupon = null)),
                 if (wholeRate > 0)
                   _wholeTag('整单 ${_rateText(wholeRate)}折 -¥${Fmt.money(wholeCut)}',
                       () => setState(() => wholeRate = 0)),
                 if (wholePrice > 0)
                   _wholeTag('整单改价 ¥${Fmt.money(wholePrice)}',
                       () => setState(() => wholePrice = 0)),
-              ]),
+              ],
             ),
-          ]),
-        ),
-        const SizedBox(width: 16),
-        // 收款按钮：商超版主要走「扫顾客付款码直接收」，此按钮兜底现金/会员/优惠券结算
+          ),
+        if (hasOffer) const SizedBox(height: 8),
+        Row(children: [
+          // 会员条（v3.3.286 移到底栏）：未选=选择会员按钮；已选=手机号+余额+充值+关闭
+          _marketVipBar(),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 92, height: 48,
+            child: BigButton('清空', onTap: cart.isEmpty ? null : _clearCart,
+                color: const Color(0xFFF2F3F7), textColor: PosTheme.textSub, height: 48),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 92, height: 48,
+            child: BigButton(
+              holds.isEmpty ? '挂单' : (cart.isEmpty ? '取单 ${holds.length}' : '挂单 ${holds.length}'),
+              onTap: (cart.isEmpty && holds.isEmpty) ? null : _holdTap,
+              color: PosTheme.tint, textColor: PosTheme.accentLive, height: 48),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 92, height: 48,
+            child: BigButton('整单折扣', onTap: cart.isEmpty ? null : _editWholeRate,
+                color: PosTheme.tint, textColor: PosTheme.accentLive, height: 48, fontSize: 13),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 92, height: 48,
+            child: BigButton('整单改价', onTap: cart.isEmpty ? null : _editWholePrice,
+                color: PosTheme.tint, textColor: PosTheme.accentLive, height: 48, fontSize: 13),
+          ),
+          const Spacer(),
+          // 收款按钮（兜底现金/会员/优惠券结算）：件数左上角小角标 + 金额内嵌（零售版样式 v3.3.292b）
+          SizedBox(
+            width: 170, height: 56,
+            child: Stack(children: [
+              SizedBox(
+                width: 170, height: 56,
+                child: BigButton('', onTap: cart.isEmpty ? null : _checkout, height: 56,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        const Text('收款 ', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.white)),
+                        Text('¥${Fmt.money(payable)}',
+                            style: const TextStyle(fontSize: 22, color: Colors.white, fontWeight: FontWeight.w900)),
+                      ]),
+                    )),
+              ),
+              if (count > 0)
+                Positioned(
+                  top: 3, left: 10,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.22),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text('共 $count 件',
+                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Colors.white.withValues(alpha: 0.95))),
+                  ),
+                ),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        // 优惠券（全宽）：商户在「稳讯收银」小程序创建，弹窗选用
         SizedBox(
-          width: 170, height: 56,
-          child: BigButton('收款', onTap: cart.isEmpty ? null : _checkout, height: 56),
+          width: double.infinity, height: 44,
+          child: BigButton('优惠券', onTap: cart.isEmpty ? null : _pickCoupon,
+              color: coupon != null ? const Color(0xFFFFE9DF) : PosTheme.tint,
+              textColor: PosTheme.accentLive, height: 44, fontSize: 13),
         ),
       ]),
     );
