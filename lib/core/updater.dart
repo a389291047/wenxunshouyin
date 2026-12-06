@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -146,22 +147,36 @@ class Updater {
   /// Windows：静默安装 Inno Setup 包（不弹向导、保留用户数据），装完自动启动新版，本进程退出
   /// macOS：打开 DMG 镜像，用户把 App 拖进 Applications 即完成（macOS 系统限制无法全静默）
   ///
-  /// v3.3.300b 修复：旧流程「先拉起安装器 → 600ms 后自己退出」存在文件锁竞争——
-  /// 安装器过 UAC / 解压 / CloseApplications 检测的耗时不可控，可能去覆盖还在运行的旧版
-  /// exe，静默模式下文件被锁导致安装中断、新旧两个实例同时存在（Windows 厨显机上出现
-  /// 双 mac 进程 + 白屏卡死）。改为：spawn 一个 cmd 延迟 2 秒用 start（ShellExecute，
-  /// 正确触发 UAC）拉起安装器 → 本进程 300ms 后退出 → 2 秒后安装器启动时旧版已死，
-  /// 无文件锁；/CLOSEAPPLICATIONS /RESTARTAPPLICATIONS 再兜底。
+  /// v3.3.300b 修复：旧流程「先拉起安装器 → 600ms 后自己退出」存在文件锁竞争，
+  /// 改为延迟拉起 + /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS 兜底。
+  ///
+  /// v3.3.306b 修复：v3.3.303 起的 cmd 一行串（cmd /c "ping & start \"\" \"path\" ..."）
+  /// 在部分机器上把 start 目标解析坏，弹「Windows 找不到 '\\' 文件」——
+  /// Dart 参数转义（内嵌引号 → \"）与 cmd /c 多引号串的剥引号规则叠加，
+  /// 路径含空格/中文等形态时引号配对错乱。改为写一个内容纯 ASCII 的临时 bat
+  /// （%~dp0 自引用同目录安装包，路径不经任何引号转义），以单个参数干净拉起。
   static Future<void> install(String path) async {
     if (Platform.isWindows) {
       const silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART '
           '/CLOSEAPPLICATIONS /RESTARTAPPLICATIONS';
-      // ping 延迟 ~2 秒（timeout 在无控制台的 detached 进程里因 stdin 重定向会立即报错退出）
+      final f = File(path);
+      final bat = File('${f.parent.path}${Platform.pathSeparator}'
+          'wenxun-update-launch.bat');
+      // bat 内容只含 ASCII（安装包文件名本身是 ASCII，路径用 %~dp0 运行时展开），
+      // 避免中文/空格路径进 bat 内容引发编码问题；末尾自删
+      bat.writeAsStringSync(
+        '@echo off\r\n'
+        'ping -n 3 127.0.0.1 >nul\r\n'
+        'start "" "%~dp0${f.uri.pathSegments.last}" $silent\r\n'
+        'del "%~f0"\r\n',
+        encoding: ascii,
+        flush: true,
+      );
       Future<void>(() async {
         try {
           await Process.start(
             'cmd',
-            ['/c', 'ping -n 3 127.0.0.1 >nul & start "" "$path" $silent'],
+            ['/c', bat.path],
             mode: ProcessStartMode.detached,
           );
         } catch (_) {}
