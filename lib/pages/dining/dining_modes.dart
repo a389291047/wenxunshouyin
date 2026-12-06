@@ -959,6 +959,7 @@ class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
                   'name': '${u['name'] ?? ''}',
                   'phone': '${u['phone'] ?? ''}',
                   'unsettled': u['unsettled_cnt'] ?? 0,
+                  'unsettled_amt': _fmtAmt(u['unsettled_amount']),
                 })
             .toList();
         unitsLoading = false;
@@ -968,8 +969,12 @@ class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
     }
   }
 
-  void _pickUnit(Map<String, dynamic> u) {
-    setState(() {
+  String _fmtAmt(dynamic v) {
+    final n = double.tryParse('$v') ?? 0;
+    return n == n.roundToDouble() ? n.toStringAsFixed(0) : n.toStringAsFixed(2);
+  }
+
+  void _pickUnit(Map<String, dynamic> u) {    setState(() {
       selectedUnitId = u['id'] is int ? u['id'] : int.tryParse('${u['id']}') ?? 0;
       nameCtrl.text = '${u['name'] ?? ''}';
       phoneCtrl.text = '${u['phone'] ?? ''}';
@@ -1011,9 +1016,9 @@ class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
 
   @override
   Widget build(BuildContext context) {
-    // v3.3.303q 弹窗尺寸自适应：宽=屏幕宽 80%（680~1100 间取值），左右卡等高自动撑开
+    // v3.3.303t 弹窗尺寸自适应：宽=屏幕宽 88%（760~1280），比已点账单弹窗更大一档
     final screen = MediaQuery.of(context).size;
-    final dialogW = (screen.width * 0.8).clamp(680.0, 1100.0);
+    final dialogW = (screen.width * 0.88).clamp(760.0, 1280.0);
     return Dialog(
       backgroundColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -1037,14 +1042,14 @@ class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
           ]),
           const SizedBox(height: 16),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            // ===== 左卡：挂账人信息 + 权限码键盘 =====
+            // ===== 左卡：挂账人信息 + 权限码键盘（压缩横向占比） =====
             Expanded(child: _leftCard()),
             const SizedBox(width: 16),
-            // ===== 右卡：挂账单位列表（高度=屏高 42%，320~480 之间自适应；
+            // ===== 右卡：挂账单位列表（高度=屏高 46%，360~540 自适应；
             //      不能用 IntrinsicHeight 包 ListView——视口组件不支持固有高度计算，会白屏） =====
             SizedBox(
-              width: (dialogW * 0.38).clamp(260.0, 360.0),
-              child: _rightCard(h: (screen.height * 0.42).clamp(320.0, 480.0)),
+              width: (dialogW * 0.44).clamp(360.0, 520.0),
+              child: _rightCard(h: (screen.height * 0.46).clamp(340.0, 540.0)),
             ),
           ]),
         ]),
@@ -1065,7 +1070,8 @@ class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
         const SizedBox(height: 10),
         PosField(controller: nameCtrl, autofocus: true, label: '挂账人姓名（必填）', compact: true),
         const SizedBox(height: 10),
-        PosField(controller: phoneCtrl, keyboardType: TextInputType.phone, label: '联系电话（选填）', compact: true),
+        PosField(controller: phoneCtrl, keyboardType: TextInputType.phone,
+            maxLength: 11, label: '联系电话（选填，11 位手机号）', compact: true),
         const SizedBox(height: 12),
         // 权限密码：6 位圆点显示框
         Container(
@@ -1147,7 +1153,9 @@ class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
           ),
           child: k == '<'
               ? const Icon(Icons.backspace_outlined, size: 18, color: PosTheme.textSub)
-              : Text(k, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w600)),
+              : k == 'C'
+                  ? const Text('清空', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: PosTheme.textSub))
+                  : Text(k, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w600)),
         ),
       );
     }
@@ -1223,25 +1231,33 @@ class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
                           onTap: () => _pickUnit(u),
                           borderRadius: BorderRadius.circular(10),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                             decoration: BoxDecoration(
                               color: on ? const Color(0xFFFFF2ED) : Colors.white,
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(color: on ? PosTheme.accent : PosTheme.line, width: on ? 1.5 : 1),
                             ),
+                            // v3.3.303t 单行排版：名称(加粗) + 电话 + 未结笔数/金额(加粗)
                             child: Row(children: [
-                              if (on) const Icon(Icons.check_circle, size: 16, color: PosTheme.accent),
-                              if (on) const SizedBox(width: 6),
+                              if (on) ...[
+                                const Icon(Icons.check_circle, size: 17, color: PosTheme.accent),
+                                const SizedBox(width: 6),
+                              ],
                               Expanded(
-                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                  Text('${u['name']}', maxLines: 1, overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: PosTheme.textMain)),
-                                  if ('${u['phone']}'.isNotEmpty)
-                                    Text('${u['phone']}', style: const TextStyle(fontSize: 12, color: PosTheme.textHint)),
-                                ]),
+                                child: Text('${u['name']}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: PosTheme.textMain)),
                               ),
-                              Text(unsettled > 0 ? '未结 $unsettled 笔' : '无未结',
-                                  style: TextStyle(fontSize: 11.5, color: unsettled > 0 ? PosTheme.accent : PosTheme.textHint)),
+                              if ('${u['phone']}'.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                Text('${u['phone']}', style: const TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
+                              ],
+                              const SizedBox(width: 10),
+                              Text(
+                                unsettled > 0 ? '未结 ${unsettled} 笔 · ¥${u['unsettled_amt']}' : '无未结',
+                                style: TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w800,
+                                    color: unsettled > 0 ? PosTheme.accent : PosTheme.textHint),
+                              ),
                             ]),
                           ),
                         );
