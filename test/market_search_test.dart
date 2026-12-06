@@ -16,6 +16,8 @@ void main() {
   ];
 
   Future<void> pumpCashier(WidgetTester t) async {
+    await t.binding.setSurfaceSize(const Size(1280, 800));
+    addTearDown(() => t.binding.setSurfaceSize(null));
     SharedPreferences.setMockInitialValues({
       'goods_cache_1': jsonEncode({'fp': '', 'cat': [], 'goods': goods}),
     });

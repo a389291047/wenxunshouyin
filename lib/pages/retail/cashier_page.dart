@@ -1605,7 +1605,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
         const SizedBox(width: 8),
         // 手机号（无手机号回落昵称/姓名）
         ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 130),
+          constraints: const BoxConstraints(maxWidth: 96),
           child: Text(phone.isNotEmpty ? phone : (name.isNotEmpty ? name : '未命名会员'),
               maxLines: 1, overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
@@ -1613,7 +1613,7 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
         const SizedBox(width: 10),
         // 余额（现金+赠送，实时随充值刷新）
         Text('余额 ¥${Fmt.money(_vipBalance())}',
-            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: PosTheme.accentLive)),
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: PosTheme.accentLive)),
         const SizedBox(width: 8),
         // 充值
         InkWell(
@@ -1878,39 +1878,46 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
         Row(children: [
           // 会员条（v3.3.286 移到底栏）：未选=选择会员按钮；已选=手机号+余额+充值+关闭
           _marketVipBar(),
-          const SizedBox(width: 10),
+          const SizedBox(width: 6),
           SizedBox(
-            width: 92, height: 48,
+            width: 84, height: 48,
             child: BigButton('清空', onTap: cart.isEmpty ? null : _clearCart,
                 color: const Color(0xFFF2F3F7), textColor: PosTheme.textSub, height: 48),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           SizedBox(
-            width: 92, height: 48,
+            width: 84, height: 48,
             child: BigButton(
               holds.isEmpty ? '挂单' : (cart.isEmpty ? '取单 ${holds.length}' : '挂单 ${holds.length}'),
               onTap: (cart.isEmpty && holds.isEmpty) ? null : _holdTap,
               color: PosTheme.tint, textColor: PosTheme.accentLive, height: 48),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           SizedBox(
-            width: 92, height: 48,
+            width: 84, height: 48,
             child: BigButton('整单折扣', onTap: cart.isEmpty ? null : _editWholeRate,
                 color: PosTheme.tint, textColor: PosTheme.accentLive, height: 48, fontSize: 13),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           SizedBox(
-            width: 92, height: 48,
+            width: 84, height: 48,
             child: BigButton('整单改价', onTap: cart.isEmpty ? null : _editWholePrice,
                 color: PosTheme.tint, textColor: PosTheme.accentLive, height: 48, fontSize: 13),
+          ),
+          const SizedBox(width: 6),
+          SizedBox(
+            width: 84, height: 48,
+            child: BigButton('优惠券', onTap: cart.isEmpty ? null : _pickCoupon,
+                color: coupon != null ? const Color(0xFFFFE9DF) : PosTheme.tint,
+                textColor: PosTheme.accentLive, height: 48, fontSize: 13),
           ),
           const Spacer(),
           // 收款按钮（兜底现金/会员/优惠券结算）：件数左上角小角标 + 金额内嵌（零售版样式 v3.3.292b）
           SizedBox(
-            width: 170, height: 56,
+            width: 150, height: 56,
             child: Stack(children: [
               SizedBox(
-                width: 170, height: 56,
+                width: 150, height: 56,
                 child: BigButton('', onTap: cart.isEmpty ? null : _checkout, height: 56,
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
@@ -1937,14 +1944,6 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
             ]),
           ),
         ]),
-        const SizedBox(height: 8),
-        // 优惠券（全宽）：商户在「稳讯收银」小程序创建，弹窗选用
-        SizedBox(
-          width: double.infinity, height: 44,
-          child: BigButton('优惠券', onTap: cart.isEmpty ? null : _pickCoupon,
-              color: coupon != null ? const Color(0xFFFFE9DF) : PosTheme.tint,
-              textColor: PosTheme.accentLive, height: 44, fontSize: 13),
-        ),
       ]),
     );
   }
