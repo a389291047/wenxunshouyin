@@ -116,6 +116,11 @@ class _ShiftPageState extends State<ShiftPage> {
       // 当天充值分时（wx_vip_chongzhika 流水，未退款；独立充值线）
       final czScanH = List<double>.filled(24, 0);
       final czCashH = List<double>.filled(24, 0);
+      // 顶部汇总本地计算（v3.3.303）：与折线图同源同口径；
+      // 后端 jintian 按 renyuan_id 过滤——店长登录、或其他终端/小程序自助单
+      // （renyuan_id=0）对不上号时顶部恒为 0，改为本地按当天订单算
+      var zy = 0.0, bs = 0, vipS = 0.0, xj = 0.0, sm = 0.0;
+      var statsFromOrders = false;
       final ro = <Map>[];
       try {
         final now = DateTime.now();
@@ -139,12 +144,24 @@ class _ShiftPageState extends State<ShiftPage> {
           for (final o in orders) {
             final ct = '${o['create_time'] ?? ''}';
             if (ct.startsWith(today)) {
+              // 顶部汇总累计（与折线图同一批单、同一支付方式口径）
+              final a0 = double.tryParse('${o['total'] ?? 0}') ?? 0;
+              final p0 = '${o['payment_method'] ?? ''}';
+              zy += a0;
+              bs++;
+              if (p0.contains('现金')) {
+                xj += a0;
+              } else if (p0.contains('会员')) {
+                vipS += a0;
+              } else {
+                sm += a0;
+              }
               // 分时收款三口径：按小时累计并按支付方式拆分（v3.3.293e 折线图）
               if (ct.length >= 13) {
                 final hr = int.tryParse(ct.substring(11, 13));
                 if (hr != null && hr >= 0 && hr < 24) {
-                  final amt = double.tryParse('${o['total'] ?? 0}') ?? 0;
-                  final pm = '${o['payment_method'] ?? ''}';
+                  final amt = a0;
+                  final pm = p0;
                   if (pm.contains('现金')) {
                     hCash[hr] += amt;
                   } else if (pm.contains('会员')) {
@@ -181,6 +198,7 @@ class _ShiftPageState extends State<ShiftPage> {
             if ('${o['refund_status']}' != '2') continue;
             addIfToday(o, '${o['refund_time'] ?? o['update_time'] ?? ''}', 'refund_amount');
           }
+          statsFromOrders = true; // 订单拉取成功：顶部汇总用本地计算值
         } catch (_) {}
 
         // 来源2：堂食/收银统一退款记录（wx_refund，status=2 退款成功）
@@ -264,13 +282,23 @@ class _ShiftPageState extends State<ShiftPage> {
         cpT = cp['amount'] as double;
       } catch (_) {}
       if (!mounted) return;
+      // 顶部汇总口径（v3.3.303）：订单拉取成功时用本地计算值覆盖后端 jintian
+      // （按 renyuan_id 过滤会漏掉店长登录/其他终端/小程序自助单）
+      Map<String, dynamic> effStats = Map<String, dynamic>.from(s);
+      if (statsFromOrders) {
+        effStats['zongyingye'] = zy;
+        effStats['bishu'] = bs;
+        effStats['vip'] = vipS;
+        effStats['xianjin'] = xj;
+        effStats['saoma'] = sm;
+      }
       final cOn = await CloudPrinter.enabled();
       final uOn = UsbPrinter.supported && await UsbPrinter.enabled();
       final prefs = await SharedPreferences.getInstance();
       final petty = prefs.getDouble(_pettyKey) ?? 0;
       if (!mounted) return;
       setState(() {
-        stats = s;
+        stats = effStats;
         refundAmount = ra;
         refundCount = rc;
         refundCashAmt = cashR;
