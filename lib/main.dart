@@ -98,12 +98,11 @@ Future<void> _main(List<String> args) async {
       if (WindowPrefs.fullscreen.value) {
         await windowManager.setFullScreen(true);
       }
-      // 上次开着副屏就自动再开（收银机每天开机即用）
+      // 上次开着副屏就自动再开（收银机每天开机即用）；心跳由 startServer 自带（v3.3.303）
       if (Platform.isWindows && CustomerDisplay.enabled) {
         await BootLog.write('步骤10: 副屏启动前');
         await CustomerDisplay.startServer();
         await CustomerDisplay.openWindow();
-        _startCdHeartbeat();
         await BootLog.write('步骤11: 副屏已启动');
       }
       await BootLog.write('== 启动链路全部完成 ==');
@@ -120,27 +119,6 @@ Future<void> _main(List<String> args) async {
   runApp(WenxunPosApp(
       loggedIn: Session.token.isNotEmpty && Session.wenxunId > 0,
       kdsCfg: kds));
-}
-
-/// 副屏心跳（v3.3.210）：购物车没变化时每 3 秒补发一次店名快照，
-/// 保证副屏一直知道主程序在线（显示店名而不是「欢迎光临」占位）。
-/// 只在快照超过 5 秒没更新时才发，不影响收银页的 600ms 实时推送。
-Timer? _cdHeartbeat;
-void _startCdHeartbeat() {
-  _cdHeartbeat?.cancel();
-  _cdHeartbeat = Timer.periodic(const Duration(seconds: 3), (_) async {
-    if (!CustomerDisplay.enabled && !CustomerDisplay.running) return;
-    await CustomerDisplay.ensureServer();
-    if (!CustomerDisplay.running) return;
-    // 快照超过 5 秒没更新（用户不在收银页）才发店名心跳，不干扰收银页实时推送
-    if (DateTime.now().millisecondsSinceEpoch - CustomerDisplay.latestTs > 5000) {
-      CustomerDisplay.publish(
-          shop: Session.shopName,
-          vipId: Session.wenxunId,
-          total: 0,
-          items: const []);
-    }
-  });
 }
 
 /// 初始窗口尺寸：不超过当前屏幕可用区域（小屏收银机不能被切掉一截）
@@ -186,6 +164,9 @@ Future<void> _runCustomerScreen(String pos) async {
     backgroundColor: Colors.black,
   );
   await windowManager.waitUntilReadyToShow(opts, () async {
+    // v3.3.303：客显实例也加载会话（SharedPreferences 跨实例共享），
+    // 快照没带 vip_id 时兜底用 Session.wenxunId 拉会员激活码
+    await Session.load();
     if (at != null) {
       await windowManager.setPosition(at);
       await windowManager.setSize(size);

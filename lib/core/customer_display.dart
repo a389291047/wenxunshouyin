@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'session.dart';
+
 /// 副屏 / 客显（v3.3.209，v3.3.210 加固）
 ///
 /// 实现方式：主收银窗口在本机 127.0.0.1:19877~19886 暴露当前购物车快照
@@ -29,6 +31,7 @@ class CustomerDisplay {
   static HttpServer? _server;
   static Process? _proc;
   static RawDatagramSocket? _udp;
+  static Timer? _heartbeat;
   static bool enabled = false;
   static String position = 'screen2';
   static bool showTotal = true;
@@ -112,7 +115,25 @@ class CustomerDisplay {
       await r.close();
     });
     _startDiscovery(); // UDP 广播应答：安卓客显自动发现主屏
+    _startHeartbeat(); // v3.3.303：心跳随服务启动（修复设置页中途开启副屏时心跳不启动，
+                       // 空闲/餐饮页无人发布快照 → 副屏激活码一直「等待收银端信息」）
     return true;
+  }
+
+  /// 店名/商户 ID 心跳（v3.3.303 从 main.dart 收编）：购物车超过 5 秒没更新时
+  /// 每 3 秒补发一次店名+vip_id，保证副屏会员激活码在任何页面下都有数据源
+  static void _startHeartbeat() {
+    _heartbeat?.cancel();
+    _heartbeat = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!enabled && !running) return;
+      if (DateTime.now().millisecondsSinceEpoch - latestTs > 5000) {
+        publish(
+            shop: Session.shopName,
+            vipId: Session.wenxunId,
+            total: 0,
+            items: const []);
+      }
+    });
   }
 
   /// 懒启动：收银页发布数据前调用，服务没跑且开关是开的就补启动
@@ -129,6 +150,8 @@ class CustomerDisplay {
       _udp?.close();
     } catch (_) {}
     _udp = null;
+    _heartbeat?.cancel();
+    _heartbeat = null;
   }
 
   /// UDP 自动发现应答（v3.3.212）：安卓客显屏广播「WXCD?」，主屏回自己的

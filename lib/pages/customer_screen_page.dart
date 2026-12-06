@@ -81,6 +81,7 @@ class _CustomerScreenPageState extends State<CustomerScreenPage> {
   String? _qrError;
   int _qrVipId = 0;
   DateTime _qrAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _qrFailAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void initState() {
@@ -155,8 +156,9 @@ class _CustomerScreenPageState extends State<CustomerScreenPage> {
   }
 
   /// 商户 ID：优先取主屏快照（安卓客显没登录也有），本机兜底 Session
+  /// v3.3.303：容错解析——快照字段一律不做强转（v3.3.210 教训），字符串数字也能识别
   int get _vipId {
-    final v = (state['vip_id'] as num?)?.toInt() ?? 0;
+    final v = num.tryParse('${state['vip_id'] ?? ''}')?.toInt() ?? 0;
     return v > 0 ? v : Session.wenxunId;
   }
 
@@ -166,6 +168,12 @@ class _CustomerScreenPageState extends State<CustomerScreenPage> {
     final expired = DateTime.now().difference(_qrAt).inMinutes > 30;
     if (id == _qrVipId && _qr != null && !expired) return;
     if (id == _qrVipId && _qrLoading) return;
+    // 失败冷却 3 秒（v3.3.303）：tick 每 500ms 一次，失败后别猛重试打爆服务端
+    if (id == _qrVipId &&
+        _qrError != null &&
+        DateTime.now().difference(_qrFailAt).inSeconds < 3) {
+      return;
+    }
     _loadQr(id);
   }
 
@@ -189,6 +197,7 @@ class _CustomerScreenPageState extends State<CustomerScreenPage> {
         setState(() {
           _qrLoading = false;
           _qrError = '二维码加载失败';
+          _qrFailAt = DateTime.now();
         });
       }
     } catch (_) {
@@ -196,6 +205,7 @@ class _CustomerScreenPageState extends State<CustomerScreenPage> {
       setState(() {
         _qrLoading = false;
         _qrError = '网络异常，点击重试';
+        _qrFailAt = DateTime.now();
       });
     }
   }
