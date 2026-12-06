@@ -1036,15 +1036,17 @@ class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
             ),
           ]),
           const SizedBox(height: 16),
-          IntrinsicHeight(
-            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              // ===== 左卡：挂账人信息 + 权限码键盘 =====
-              Expanded(child: _leftCard()),
-              const SizedBox(width: 16),
-              // ===== 右卡：挂账单位列表（等高，随左卡内容自适应） =====
-              SizedBox(width: (dialogW * 0.38).clamp(260.0, 360.0), child: _rightCard()),
-            ]),
-          ),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            // ===== 左卡：挂账人信息 + 权限码键盘 =====
+            Expanded(child: _leftCard()),
+            const SizedBox(width: 16),
+            // ===== 右卡：挂账单位列表（高度=屏高 42%，320~480 之间自适应；
+            //      不能用 IntrinsicHeight 包 ListView——视口组件不支持固有高度计算，会白屏） =====
+            SizedBox(
+              width: (dialogW * 0.38).clamp(260.0, 360.0),
+              child: _rightCard(h: (screen.height * 0.42).clamp(320.0, 480.0)),
+            ),
+          ]),
         ]),
       ),
     );
@@ -1058,7 +1060,7 @@ class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: PosTheme.line),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('挂账人信息', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: PosTheme.textSub)),
         const SizedBox(height: 10),
         PosField(controller: nameCtrl, autofocus: true, label: '挂账人姓名（必填）', compact: true),
@@ -1179,9 +1181,9 @@ class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
     ]);
   }
 
-  Widget _rightCard() {
+  Widget _rightCard({required double h}) {
     return Container(
-      // 高度由 IntrinsicHeight + CrossAxisAlignment.stretch 随左卡内容自动等高（v3.3.303q）
+      height: h, // 显式高度（屏高 42%），右卡单位列表滚动展示
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: const Color(0xFFFAFBFC),
