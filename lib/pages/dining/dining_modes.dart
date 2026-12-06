@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'dining_page.dart';
 import '../../core/api.dart';
+import '../../core/clear_pin.dart';
 import '../../core/cloud_printer.dart';
 import '../../core/pay_methods.dart';
 import '../../core/print_prefs.dart';
@@ -905,44 +906,342 @@ class TablePickDialog extends StatelessWidget {
 
 // ==================== 挂账信息登记（结账弹窗选「挂账」时） ====================
 
-/// 返回 {'name': 姓名, 'phone': 电话, 'vip_id': 0}；取消返回 null
-Future<Map<String, String>?> showGuazhangInfoDialog(BuildContext context) async {
-  final nameCtrl = TextEditingController();
-  final phoneCtrl = TextEditingController();
+/// 挂账登记（v3.3.303o 左右卡片布局）：
+/// 左卡 = 挂账人姓名 + 手机号 + 权限密码（九宫格数字键盘，与现金充值同一套云端密码）；
+/// 右卡 = 挂账单位列表（输相同名称/电话会自动归到该单位，点选直接带入）。
+/// 返回 {'name': 姓名, 'phone': 电话, 'quanxian_password': 权限码}；取消返回 null
+Future<Map<String, String>?> showGuazhangInfoDialog(BuildContext context) {
   return showDialog<Map<String, String>>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('挂账登记', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-      content: SizedBox(width: 340, child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          decoration: BoxDecoration(color: const Color(0xFFFFF2ED), borderRadius: BorderRadius.circular(10)),
-          child: const Text('挂账后桌台释放，账款进入「挂账台账」，稍后在餐饮页 → 挂账点餐 中核销收款',
-              style: TextStyle(fontSize: 12.5, color: PosTheme.accent)),
-        ),
-        const SizedBox(height: 12),
+    barrierDismissible: false,
+    builder: (_) => const _GuazhangRegisterDialog(),
+  );
+}
+
+class _GuazhangRegisterDialog extends StatefulWidget {
+  const _GuazhangRegisterDialog();
+  @override
+  State<_GuazhangRegisterDialog> createState() => _GuazhangRegisterDialogState();
+}
+
+class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
+  final nameCtrl = TextEditingController();
+  final phoneCtrl = TextEditingController();
+  String pwd = '';
+  int selectedUnitId = 0;
+  List<Map<String, dynamic>> units = [];
+  bool unitsLoading = true;
+  bool submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUnits();
+  }
+
+  @override
+  void dispose() {
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadUnits() async {
+    try {
+      final r = await Api.guazhangUnitLst();
+      if (!mounted) return;
+      final list = (r['list'] ?? []) as List;
+      setState(() {
+        units = list
+            .where((u) => '${u['status'] ?? 1}' == '1')
+            .map((u) => {
+                  'id': u['id'],
+                  'name': '${u['name'] ?? ''}',
+                  'phone': '${u['phone'] ?? ''}',
+                  'unsettled': u['unsettled_cnt'] ?? 0,
+                })
+            .toList();
+        unitsLoading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => unitsLoading = false);
+    }
+  }
+
+  void _pickUnit(Map<String, dynamic> u) {
+    setState(() {
+      selectedUnitId = u['id'] is int ? u['id'] : int.tryParse('${u['id']}') ?? 0;
+      nameCtrl.text = '${u['name'] ?? ''}';
+      phoneCtrl.text = '${u['phone'] ?? ''}';
+    });
+  }
+
+  void _key(String k) {
+    setState(() {
+      if (k == 'C') {
+        pwd = '';
+      } else if (k == '<') {
+        if (pwd.isNotEmpty) pwd = pwd.substring(0, pwd.length - 1);
+      } else if (pwd.length < 6) {
+        pwd += k;
+      }
+    });
+  }
+
+  Future<void> _confirm() async {
+    final name = nameCtrl.text.trim();
+    if (name.isEmpty) {
+      toast(context, '请填写挂账人姓名', error: true);
+      return;
+    }
+    if (pwd.length != 6) {
+      toast(context, '请输入6位权限密码（与现金充值相同）', error: true);
+      return;
+    }
+    setState(() => submitting = true);
+    final r = await ClearPin.verify(pwd);
+    if (!mounted) return;
+    if (!r.ok) {
+      setState(() => submitting = false);
+      toast(context, r.msg.isEmpty ? '权限密码错误' : r.msg, error: true);
+      return;
+    }
+    Navigator.pop(context, {'name': name, 'phone': phoneCtrl.text.trim(), 'quanxian_password': pwd});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Container(
+        width: 760,
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Text('挂账登记', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Text('挂账后桌台释放，账款进入「挂账台账」，稍后核销收款',
+                  style: TextStyle(fontSize: 12, color: PosTheme.textHint)),
+            ),
+            InkWell(
+              onTap: submitting ? null : () => Navigator.pop(context),
+              child: const Icon(Icons.close, size: 24, color: PosTheme.textHint),
+            ),
+          ]),
+          const SizedBox(height: 16),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            // ===== 左卡：挂账人信息 + 权限码键盘 =====
+            Expanded(child: _leftCard()),
+            const SizedBox(width: 16),
+            // ===== 右卡：挂账单位列表 =====
+            SizedBox(width: 300, child: _rightCard()),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  Widget _leftCard() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFAFBFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: PosTheme.line),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('挂账人信息', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: PosTheme.textSub)),
+        const SizedBox(height: 10),
         PosField(controller: nameCtrl, autofocus: true, label: '挂账人姓名（必填）', compact: true),
         const SizedBox(height: 10),
         PosField(controller: phoneCtrl, keyboardType: TextInputType.phone, label: '联系电话（选填）', compact: true),
-      ])),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-        ElevatedButton(
-          onPressed: () {
-            final name = nameCtrl.text.trim();
-            if (name.isEmpty) {
-              toast(ctx, '请填写挂账人姓名', error: true);
-              return;
-            }
-            Navigator.pop(ctx, {'name': name, 'phone': phoneCtrl.text.trim()});
-          },
-          style: ElevatedButton.styleFrom(backgroundColor: PosTheme.accent, foregroundColor: Colors.white),
-          child: const Text('确认挂账'),
+        const SizedBox(height: 12),
+        // 权限密码：6 位圆点显示框
+        Container(
+          height: 50,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: PosTheme.line),
+          ),
+          child: Row(children: [
+            const Icon(Icons.lock_outline, size: 18, color: PosTheme.textHint),
+            const SizedBox(width: 10),
+            Expanded(
+              child: pwd.isEmpty
+                  ? const Text('挂账需权限密码（6位数字）',
+                      style: TextStyle(fontSize: 12.5, color: PosTheme.textHint))
+                  : Row(mainAxisAlignment: MainAxisAlignment.start, children: [
+                      for (var i = 0; i < 6; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        Container(
+                          width: 11, height: 11,
+                          decoration: BoxDecoration(
+                            color: i < pwd.length ? PosTheme.textMain : Colors.transparent,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: PosTheme.textHint, width: 1.2),
+                          ),
+                        ),
+                      ],
+                    ]),
+            ),
+            if (pwd.isNotEmpty)
+              InkWell(
+                onTap: () => _key('C'),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  child: Text('清空', style: TextStyle(fontSize: 12.5, color: PosTheme.textSub)),
+                ),
+              ),
+          ]),
         ),
-      ],
-    ),
-  );
+        const SizedBox(height: 10),
+        // 九宫格数字键盘（触屏）
+        _keyPad(),
+        const SizedBox(height: 14),
+        Row(children: [
+          Expanded(
+            child: SizedBox(
+              height: 48,
+              child: BigButton('取消', onTap: submitting ? null : () => Navigator.pop(context),
+                  color: const Color(0xFFF2F3F7), textColor: PosTheme.textSub, height: 48),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            flex: 2,
+            child: SizedBox(
+              height: 48,
+              child: BigButton(submitting ? '挂账中…' : '确认挂账', onTap: submitting ? null : _confirm, height: 48),
+            ),
+          ),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _keyPad() {
+    Widget keyBtn(String k, {VoidCallback? onTap}) {
+      final enabled = onTap != null;
+      return InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: enabled ? const Color(0xFFF2F3F7) : const Color(0xFFF7F8FA),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: k == '<'
+              ? const Icon(Icons.backspace_outlined, size: 18, color: PosTheme.textSub)
+              : Text(k, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w600)),
+        ),
+      );
+    }
+
+    return Column(children: [
+      for (final row in [
+        ['1', '2', '3'],
+        ['4', '5', '6'],
+        ['7', '8', '9'],
+        ['C', '0', '<'],
+      ])
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Row(children: [
+            for (final k in row)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: keyBtn(
+                    k,
+                    onTap: (k == 'C' && pwd.isNotEmpty) ||
+                        (k == '<' && pwd.isNotEmpty) ||
+                        (k != 'C' && k != '<' && pwd.length < 6)
+                        ? () => _key(k)
+                        : null,
+                  ),
+                ),
+              ),
+          ]),
+        ),
+    ]);
+  }
+
+  Widget _rightCard() {
+    return Container(
+      height: 430,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFAFBFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: PosTheme.line),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Text('挂账单位', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: PosTheme.textSub)),
+          const Spacer(),
+          InkWell(
+            onTap: unitsLoading ? null : _loadUnits,
+            child: const Icon(Icons.refresh, size: 18, color: PosTheme.textHint),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        const Text('点选单位自动带入姓名/电话，挂账自动归到该单位',
+            style: TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
+        const SizedBox(height: 10),
+        Expanded(
+          child: unitsLoading
+              ? const Center(child: SizedBox(
+                  width: 26, height: 26,
+                  child: CircularProgressIndicator(strokeWidth: 2.5)))
+              : units.isEmpty
+                  ? const Center(child: Text('暂无挂账单位\n直接在左侧输入姓名挂账\n会自动建档', textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12.5, color: PosTheme.textHint)))
+                  : ListView.separated(
+                      itemCount: units.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (_, i) {
+                        final u = units[i];
+                        final id = u['id'] is int ? u['id'] : int.tryParse('${u['id']}') ?? 0;
+                        final on = selectedUnitId == id;
+                        final unsettled = u['unsettled'] ?? 0;
+                        return InkWell(
+                          onTap: () => _pickUnit(u),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: on ? const Color(0xFFFFF2ED) : Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: on ? PosTheme.accent : PosTheme.line, width: on ? 1.5 : 1),
+                            ),
+                            child: Row(children: [
+                              if (on) const Icon(Icons.check_circle, size: 16, color: PosTheme.accent),
+                              if (on) const SizedBox(width: 6),
+                              Expanded(
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Text('${u['name']}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: PosTheme.textMain)),
+                                  if ('${u['phone']}'.isNotEmpty)
+                                    Text('${u['phone']}', style: const TextStyle(fontSize: 12, color: PosTheme.textHint)),
+                                ]),
+                              ),
+                              Text(unsettled > 0 ? '未结 $unsettled 笔' : '无未结',
+                                  style: TextStyle(fontSize: 11.5, color: unsettled > 0 ? PosTheme.accent : PosTheme.textHint)),
+                            ]),
+                          ),
+                        );
+                      },
+                    ),
+        ),
+      ]),
+    );
+  }
 }
 
 // ==================== 开台点餐 · 人数数字键盘弹窗（v3.3.67） ====================

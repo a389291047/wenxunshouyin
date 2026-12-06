@@ -2384,11 +2384,13 @@ class _TableBillDialogState extends State<_TableBillDialog> {
     }
     String gzName = '';
     String gzPhone = '';
+    String gzPwd = '';
     if (picked == '挂账') {
       final gz = await showGuazhangInfoDialog(context);
       if (gz == null || !mounted) return;
       gzName = gz['name'] ?? '';
       gzPhone = gz['phone'] ?? '';
+      gzPwd = gz['quanxian_password'] ?? ''; // 挂账权限码（v3.3.303o，后端二次校验）
     }
     // 扫码收款（v3.3.163）：结账弹窗内点微信/支付宝已直通扫码完成收款，
     // 成功结果带 xyf_order_no/xyf_channel 回传，此处直接使用；
@@ -2419,7 +2421,9 @@ class _TableBillDialogState extends State<_TableBillDialog> {
         finalTotal: finalTotal,
         pay1Type: picked,
         pay1Money: finalTotal,
-        quanxianPassword: '${adj['quanxian_password'] ?? ''}',
+        quanxianPassword: ('${adj['quanxian_password'] ?? ''}'.isNotEmpty)
+            ? '${adj['quanxian_password']}'
+            : gzPwd, // 免单弹窗回传 / 挂账登记输入（v3.3.303o）
         cart: settleCart,
         vipId: picked == '会员余额' ? (int.tryParse('${vip!['id']}') ?? 0) : 0,
         phone: picked == '会员余额' ? '${vip!['phone'] ?? ''}' : '',

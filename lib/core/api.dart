@@ -1735,6 +1735,14 @@ class Api {
     });
   }
 
+  /// 挂账单位列表（v3.3.303o，含每单位未结笔数/欠款汇总；kw 空=全部）
+  static Future<Map<String, dynamic>> guazhangUnitLst({String kw = ''}) {
+    return post('/shouyin/canyin/guazhangUnitLst', {
+      'wenxun_id': Session.wenxunId,
+      if (kw.isNotEmpty) 'kw': kw,
+    });
+  }
+
   /// 挂账核销收款
   static Future<Map<String, dynamic>> guazhangSettle(
       {required int id, required String payType}) {
