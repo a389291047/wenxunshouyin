@@ -3806,7 +3806,7 @@ class _PayDialogState extends State<RetailPayDialog> {
         SizedBox(height: compact ? 8 : 12),
         Text('挂账 · 记账后补款', style: TextStyle(fontSize: compact ? 18 : 20, fontWeight: FontWeight.w800)),
         SizedBox(height: compact ? 6 : 10),
-        Text('本单 ¥${Fmt.money(payable)} 记入挂账，确认后输入挂账人姓名/电话',
+        Text('本单 ¥${Fmt.money(payable)} 记入挂账，确认后填写挂账单位人信息',
             style: TextStyle(fontSize: compact ? 13.5 : 14.5, color: PosTheme.textSub)),
       ]),
     );
@@ -4039,6 +4039,12 @@ class _PayDialogState extends State<RetailPayDialog> {
                   Navigator.pop(context, _popMap({'method': '免单', 'quanxian_password': freePwd}));
                 }
               : null,
+          height: btnH);
+    }
+    // v3.3.303t 挂账：按钮文案应为「确认挂账」（记账后补款，不是当场收款）
+    if (method == '挂账') {
+      return BigButton('确认挂账',
+          onTap: !enabled ? null : () => Navigator.pop(context, _popMap({'method': '挂账'})),
           height: btnH);
     }
     return BigButton(method == null ? '确认收款' : '确认收款 ¥${Fmt.money(payable)}',

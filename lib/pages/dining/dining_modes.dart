@@ -1016,9 +1016,9 @@ class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
 
   @override
   Widget build(BuildContext context) {
-    // v3.3.303t 弹窗尺寸自适应：宽=屏幕宽 88%（760~1280），比已点账单弹窗更大一档
+    // v3.3.303u 弹窗尺寸再放大：宽=屏幕宽 94%（900~1500），盖过后面已点账单弹窗
     final screen = MediaQuery.of(context).size;
-    final dialogW = (screen.width * 0.88).clamp(760.0, 1280.0);
+    final dialogW = (screen.width * 0.94).clamp(900.0, 1500.0);
     return Dialog(
       backgroundColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -1045,11 +1045,11 @@ class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
             // ===== 左卡：挂账人信息 + 权限码键盘（压缩横向占比） =====
             Expanded(child: _leftCard()),
             const SizedBox(width: 16),
-            // ===== 右卡：挂账单位列表（高度=屏高 46%，360~540 自适应；
+            // ===== 右卡：挂账单位列表（高度=屏高 54%，420~620 自适应；
             //      不能用 IntrinsicHeight 包 ListView——视口组件不支持固有高度计算，会白屏） =====
             SizedBox(
               width: (dialogW * 0.44).clamp(360.0, 520.0),
-              child: _rightCard(h: (screen.height * 0.46).clamp(340.0, 540.0)),
+              child: _rightCard(h: (screen.height * 0.54).clamp(420.0, 620.0)),
             ),
           ]),
         ]),
@@ -1066,9 +1066,9 @@ class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
         border: Border.all(color: PosTheme.line),
       ),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('挂账人信息', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: PosTheme.textSub)),
+        const Text('挂账单位人信息', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: PosTheme.textSub)),
         const SizedBox(height: 10),
-        PosField(controller: nameCtrl, autofocus: true, label: '挂账人姓名（必填）', compact: true),
+        PosField(controller: nameCtrl, autofocus: true, label: '挂账单位人姓名（必填）', compact: true),
         const SizedBox(height: 10),
         PosField(controller: phoneCtrl, keyboardType: TextInputType.phone,
             maxLength: 11, label: '联系电话（选填，11 位手机号）', compact: true),
