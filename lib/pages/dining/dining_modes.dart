@@ -1011,12 +1011,17 @@ class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
 
   @override
   Widget build(BuildContext context) {
+    // v3.3.303q 弹窗尺寸自适应：宽=屏幕宽 80%（680~1100 间取值），左右卡等高自动撑开
+    final screen = MediaQuery.of(context).size;
+    final dialogW = (screen.width * 0.8).clamp(680.0, 1100.0);
     return Dialog(
       backgroundColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      insetPadding: EdgeInsets.symmetric(
+          horizontal: (screen.width - dialogW) / 2, vertical: 24),
       child: Container(
-        width: 760,
-        padding: const EdgeInsets.all(24),
+        width: dialogW,
+        padding: EdgeInsets.all(screen.width > 1300 ? 24.0 : 18.0),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             const Text('挂账登记', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
@@ -1031,13 +1036,15 @@ class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
             ),
           ]),
           const SizedBox(height: 16),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            // ===== 左卡：挂账人信息 + 权限码键盘 =====
-            Expanded(child: _leftCard()),
-            const SizedBox(width: 16),
-            // ===== 右卡：挂账单位列表 =====
-            SizedBox(width: 300, child: _rightCard()),
-          ]),
+          IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              // ===== 左卡：挂账人信息 + 权限码键盘 =====
+              Expanded(child: _leftCard()),
+              const SizedBox(width: 16),
+              // ===== 右卡：挂账单位列表（等高，随左卡内容自适应） =====
+              SizedBox(width: (dialogW * 0.38).clamp(260.0, 360.0), child: _rightCard()),
+            ]),
+          ),
         ]),
       ),
     );
@@ -1174,7 +1181,7 @@ class _GuazhangRegisterDialogState extends State<_GuazhangRegisterDialog> {
 
   Widget _rightCard() {
     return Container(
-      height: 430,
+      // 高度由 IntrinsicHeight + CrossAxisAlignment.stretch 随左卡内容自动等高（v3.3.303q）
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: const Color(0xFFFAFBFC),
