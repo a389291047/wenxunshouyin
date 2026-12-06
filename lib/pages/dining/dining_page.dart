@@ -2309,8 +2309,6 @@ class _TableBillDialogState extends State<_TableBillDialog> {
         enableVipPicker: true,
         enableWholeAdjust: true,
         enableCoupon: true,
-        showFees: true,
-        showInvoice: true,
       ),
     );
     if (adj0 == null || !mounted) return;
@@ -2325,16 +2323,12 @@ class _TableBillDialogState extends State<_TableBillDialog> {
     final wholeRate = (r['whole_rate'] as double?) ?? 0;
     return {
       'final': (r['payable'] as double?) ?? billTotal,
-      'kaitai_fee': (r['fee_kaitai'] as double?) ?? 0.0,
-      'tea_fee': (r['fee_tea'] as double?) ?? 0.0,
-      'service_fee': (r['fee_service'] as double?) ?? 0.0,
-      'box_fee': (r['fee_box'] as double?) ?? 0.0,
+      'kaitai_fee': 0.0, 'tea_fee': 0.0, 'service_fee': 0.0, 'box_fee': 0.0,
       'discount_rate': wholeRate > 0 ? wholeRate : 10.0,
       'quiling': (r['mollen'] as double?) ?? 0.0,
       'jifen_num': (r['jifen_num'] as int?) ?? 0,
       'jifen_deduct': (r['jifen_deduct'] as double?) ?? 0.0,
-      'invoice_title': '${r['invoice_title'] ?? ''}',
-      'invoice_no': '${r['invoice_no'] ?? ''}',
+      'invoice_title': '', 'invoice_no': '',
       'order_remark': orderRemark,
       'method': payType,
       'vip': (r['vip'] as Map?) ?? vip,

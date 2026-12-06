@@ -2925,10 +2925,6 @@ class RetailPayDialog extends StatefulWidget {
   final bool showCombo; // 是否显示「组合支付」卡（餐饮不显示）
   final bool enableWholeAdjust; // 整单折扣/整单改价
   final bool enableCoupon; // 优惠券
-  final bool showFees; // 餐饮附加费用行（开台费/茶位费/服务费/餐盒费）
-  final Map<String, double> fees; // 附加费用初始值
-  final bool showInvoice; // 发票抬头/税号输入行
-  final Map invoice; // 发票初始值 {title, no}
   final bool enableVipPicker; // 弹窗内选会员（餐饮：结账时选会员/余额/积分抵扣）
   const RetailPayDialog({
     required this.total,
@@ -2939,10 +2935,6 @@ class RetailPayDialog extends StatefulWidget {
     this.showCombo = true,
     this.enableWholeAdjust = false,
     this.enableCoupon = false,
-    this.showFees = false,
-    this.fees = const {},
-    this.showInvoice = false,
-    this.invoice = const {},
     this.enableVipPicker = false,
   });
   @override
@@ -2980,19 +2972,10 @@ class _PayDialogState extends State<RetailPayDialog> {
   int comboActive = 0; // 键盘正在编辑金额的行下标
   final comboLines = <Map<String, dynamic>>[]; // {method, amount(String), paid, xyfNo, xyfChan}
 
-  // ===== v3.3.303l 整单折扣/改价/优惠券/附加费用/发票（餐饮复用零售弹窗） =====
+  // ===== v3.3.303l 整单折扣/改价/优惠券（餐饮复用零售弹窗） =====
   double wholeRate = 0; // 整单折扣（8.5=8.5折，0 无；与改价互斥）
   double wholePrice = 0; // 整单改价（>0 直接按此收款；与折扣互斥）
   Map? coupon; // 选用的优惠券 {id,title,amount,min}
-  final feeCtrls = {
-    'kaitai': TextEditingController(),
-    'tea': TextEditingController(),
-    'service': TextEditingController(),
-    'box': TextEditingController(),
-  };
-  final invoiceTitleCtrl = TextEditingController();
-  final invoiceNoCtrl = TextEditingController();
-  bool invoiceOpen = false; // 发票输入展开态
   Map? dlgVip; // 弹窗内选中的会员（enableVipPicker 时用，v3.3.303l）
 
   /// 生效会员：弹窗内选择（餐饮）或调用方传入（零售）
@@ -3039,10 +3022,8 @@ class _PayDialogState extends State<RetailPayDialog> {
 
   double get receivedVal => double.tryParse(received) ?? 0;
 
-  // ===== v3.3.303l 整单折扣/改价/优惠券/附加费用（餐饮复用；零售不传保持原行为） =====
-  double _feeOf(String k) => double.tryParse(feeCtrls[k]?.text ?? '') ?? 0;
-  double get feesSum => _feeOf('kaitai') + _feeOf('tea') + _feeOf('service') + _feeOf('box');
-  double get adjBase => widget.total + feesSum; // 菜金 + 附加费用
+  // ===== v3.3.303l 整单折扣/改价/优惠券（餐饮复用；零售不传保持原行为） =====
+  double get adjBase => widget.total;
   double get wholeCut => (wholeRate > 0 && wholeRate < 10) ? adjBase * (10 - wholeRate) / 10 : 0;
   double get wholeRepriceCut => wholePrice > 0 ? (adjBase - wholePrice).clamp(0.0, adjBase) : 0;
   double get couponBase => adjBase - wholeCut - wholeRepriceCut; // 券门槛基数
@@ -3103,12 +3084,6 @@ class _PayDialogState extends State<RetailPayDialog> {
         'whole_cut': double.parse((wholeCut + wholeRepriceCut).toStringAsFixed(2)),
         'coupon_title': '${coupon?['title'] ?? ''}',
         'coupon_deduct': couponApplied,
-        'fee_kaitai': _feeOf('kaitai'),
-        'fee_tea': _feeOf('tea'),
-        'fee_service': _feeOf('service'),
-        'fee_box': _feeOf('box'),
-        'invoice_title': invoiceTitleCtrl.text.trim(),
-        'invoice_no': invoiceNoCtrl.text.trim(),
         'vip': _vip,
       };
 
@@ -3137,21 +3112,6 @@ class _PayDialogState extends State<RetailPayDialog> {
   @override
   void initState() {
     super.initState();
-    // v3.3.303l：餐饮传入的费用/发票初始值
-    (widget.fees['kaitai'] ?? 0) > 0
-        ? feeCtrls['kaitai']!.text = Fmt.money(widget.fees['kaitai'] ?? 0)
-        : null;
-    (widget.fees['tea'] ?? 0) > 0
-        ? feeCtrls['tea']!.text = Fmt.money(widget.fees['tea'] ?? 0)
-        : null;
-    (widget.fees['service'] ?? 0) > 0
-        ? feeCtrls['service']!.text = Fmt.money(widget.fees['service'] ?? 0)
-        : null;
-    (widget.fees['box'] ?? 0) > 0
-        ? feeCtrls['box']!.text = Fmt.money(widget.fees['box'] ?? 0)
-        : null;
-    invoiceTitleCtrl.text = '${widget.invoice['title'] ?? ''}';
-    invoiceNoCtrl.text = '${widget.invoice['no'] ?? ''}';
     dlgVip = widget.vip;
     // v3.3.251：进入弹窗自动选中传入的默认方式（商户排序第一），
     // 扫码类直接聚焦付款码输入框，收银员扫码即收，少点一步
@@ -3172,11 +3132,6 @@ class _PayDialogState extends State<RetailPayDialog> {
     jifenCtrl.dispose();
     dyCtrl.dispose();
     dyFocus.dispose();
-    for (final c in feeCtrls.values) {
-      c.dispose();
-    }
-    invoiceTitleCtrl.dispose();
-    invoiceNoCtrl.dispose();
     super.dispose();
   }
 
@@ -3657,16 +3612,6 @@ class _PayDialogState extends State<RetailPayDialog> {
           SizedBox(height: gap),
           _adjustRow(compact),
         ],
-        // 餐饮附加费用行（v3.3.303l）：开台费/茶位费/服务费/餐盒费
-        if (widget.showFees) ...[
-          SizedBox(height: gap),
-          _feesRow(compact),
-        ],
-        // 发票抬头/税号（v3.3.303l，餐饮）
-        if (widget.showInvoice) ...[
-          SizedBox(height: gap),
-          _invoiceRow(compact),
-        ],
         // 积分抵现行（v3.3.296l）：选了会员且会员有积分时出现
         if (_vip != null && _vipJifen > 0) ...[
           SizedBox(height: gap),
@@ -3928,80 +3873,6 @@ class _PayDialogState extends State<RetailPayDialog> {
           child: const SizedBox(width: 32, height: 32,
               child: Icon(Icons.close, size: 18, color: PosTheme.textHint)),
         ),
-      ],
-    ]);
-  }
-
-  /// 餐饮附加费用行：开台费/茶位费/服务费/餐盒费（数字输入，实时并入应收）
-  Widget _feesRow(bool compact) {
-    Widget feeBox(String key, String label) {
-      return Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: const TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
-          const SizedBox(height: 4),
-          SizedBox(
-            height: 44,
-            child: PosField(
-              controller: feeCtrls[key],
-              compact: true,
-              fontSize: 15,
-              hint: '0',
-              keyboardType: TextInputType.number,
-              onChanged: (_) => setState(() {}),
-            ),
-          ),
-        ]),
-      );
-    }
-
-    return Row(children: [
-      Text('附加费用', style: TextStyle(fontSize: compact ? 12.5 : 13.5, fontWeight: FontWeight.w700, color: PosTheme.textSub)),
-      const SizedBox(width: 12),
-      feeBox('kaitai', '开台费 ¥'),
-      const SizedBox(width: 8),
-      feeBox('tea', '茶位费 ¥'),
-      const SizedBox(width: 8),
-      feeBox('service', '服务费 ¥'),
-      const SizedBox(width: 8),
-      feeBox('box', '餐盒费 ¥'),
-    ]);
-  }
-
-  /// 发票行（折叠）：展开后显示抬头/税号输入
-  Widget _invoiceRow(bool compact) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        _adjustChip('发票', Icons.receipt_outlined, invoiceOpen, () => setState(() => invoiceOpen = !invoiceOpen)),
-        if (!invoiceOpen && invoiceTitleCtrl.text.trim().isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(left: 8),
-            child: Text('抬头：${invoiceTitleCtrl.text.trim()}',
-                style: const TextStyle(fontSize: 12, color: PosTheme.textHint)),
-          ),
-      ]),
-      if (invoiceOpen) ...[
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(child: SizedBox(
-            height: 44,
-            child: PosField(
-              controller: invoiceTitleCtrl,
-              compact: true,
-              fontSize: 15,
-              hint: '发票抬头（可选）',
-            ),
-          )),
-          const SizedBox(width: 8),
-          Expanded(child: SizedBox(
-            height: 44,
-            child: PosField(
-              controller: invoiceNoCtrl,
-              compact: true,
-              fontSize: 15,
-              hint: '税号（可选）',
-            ),
-          )),
-        ]),
       ],
     ]);
   }
