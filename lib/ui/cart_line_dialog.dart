@@ -638,12 +638,22 @@ Future<bool> showPinVerifyDialog(
   String title = '需要权限密码',
   String sub = '请输入当前收银员的权限密码（与退款密码相同）',
 }) async {
-  final ok = await showDialog<bool>(
+  final code = await showPinCodeDialog(context, title: title, sub: sub);
+  return code != null;
+}
+
+/// 输入并校验员工权限密码，校验通过后把密码原文带回（v3.3.303o）：
+/// 供「免单」等需要后端二次校验的场景（密码随单传后端再验一遍）
+Future<String?> showPinCodeDialog(
+  BuildContext context, {
+  String title = '需要权限密码',
+  String sub = '请输入当前收银员的权限密码（与退款密码相同）',
+}) async {
+  return showDialog<String>(
     context: context,
     barrierDismissible: false,
     builder: (_) => _PinDialog(title: title, sub: sub),
   );
-  return ok == true;
 }
 
 class _PinDialog extends StatefulWidget {
@@ -672,7 +682,8 @@ class _PinDialogState extends State<_PinDialog> {
     final r = await ClearPin.verify(ctrl.text);
     if (!mounted) return;
     if (r.ok) {
-      Navigator.pop(context, true);
+      // v3.3.303o：带回密码原文（showPinVerifyDialog 只判非空，兼容旧调用）
+      Navigator.pop(context, ctrl.text.trim());
       return;
     }
     setState(() { busy = false; err = r.msg; });

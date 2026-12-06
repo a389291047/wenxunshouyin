@@ -1589,6 +1589,7 @@ class Api {
     required String pay1Type,
     required double pay1Money,
     required List<Map<String, dynamic>> cart,
+    String quanxianPassword = '', // 免单权限密码（v3.3.303o，后端二次校验 wx_renyuan.quanxian_password）
     int vipId = 0,
     String phone = '',
     String guazhangName = '',
@@ -1639,6 +1640,7 @@ class Api {
       if (invoiceNo.isNotEmpty) 'invoice_no': invoiceNo,
       if (payOrderNo.isNotEmpty) 'pay_order_no': payOrderNo,
       if (payChannel > 0) 'payment_channel': payChannel,
+      if (quanxianPassword.isNotEmpty) 'quanxian_password': quanxianPassword,
     });
   }
 

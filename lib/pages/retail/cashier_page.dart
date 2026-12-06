@@ -3687,6 +3687,9 @@ class _PayDialogState extends State<RetailPayDialog> {
         SizedBox(height: compact ? 6 : 10),
         Text('本单 ¥${Fmt.money(payable)} 全部免收，落单金额为 0 元',
             style: TextStyle(fontSize: compact ? 13.5 : 14.5, color: PosTheme.textSub)),
+        SizedBox(height: compact ? 6 : 8),
+        Text('确认免单需输入权限密码（与现金充值相同）',
+            style: TextStyle(fontSize: compact ? 12 : 13, color: PosTheme.textHint)),
       ]),
     );
   }
@@ -3913,10 +3916,20 @@ class _PayDialogState extends State<RetailPayDialog> {
       return BigButton(dyBusy ? '核销中…' : '核销并收款 ¥${Fmt.money(payable)}',
           onTap: !enabled ? null : _payDouyin, height: btnH);
     }
-    // v3.3.303l 免单：整单 0 元落单
+    // v3.3.303o 免单：整单 0 元落单；需输入权限密码（与现金充值同一套云端密码），
+    // 前端先校验一次给即时反馈，密码随单传后端再验（防绕过客户端）
     if (method == '免单') {
       return BigButton('确认免单',
-          onTap: phase == 'input' ? () => Navigator.pop(context, _popMap({'method': '免单'})) : null,
+          onTap: phase == 'input'
+              ? () async {
+                  final pwd = await showPinCodeDialog(context,
+                      title: '免单需要权限密码',
+                      sub: '请输入当前收银员的权限密码（与现金充值/退款密码相同）');
+                  if (pwd == null || pwd.isEmpty || !mounted) return;
+                  if (!context.mounted) return;
+                  Navigator.pop(context, _popMap({'method': '免单', 'quanxian_password': pwd}));
+                }
+              : null,
           height: btnH);
     }
     return BigButton(method == null ? '确认收款' : '确认收款 ¥${Fmt.money(payable)}',

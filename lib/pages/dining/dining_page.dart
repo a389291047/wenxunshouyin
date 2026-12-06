@@ -2337,6 +2337,7 @@ class _TableBillDialogState extends State<_TableBillDialog> {
       'xyf_order_no': '${r['xyf_order_no'] ?? ''}',
       'xyf_channel': (r['xyf_channel'] as int?) ?? 0,
       'scan_paid': m0 == '扫码收款',
+      'quanxian_password': '${r['quanxian_password'] ?? ''}', // 免单后端二次校验（v3.3.303o）
       'coupon_title': '${r['coupon_title'] ?? ''}',
       'coupon_deduct': (r['coupon_deduct'] as double?) ?? 0.0,
       'whole_cut': (r['whole_cut'] as double?) ?? 0.0,
@@ -2418,6 +2419,7 @@ class _TableBillDialogState extends State<_TableBillDialog> {
         finalTotal: finalTotal,
         pay1Type: picked,
         pay1Money: finalTotal,
+        quanxianPassword: '${adj['quanxian_password'] ?? ''}',
         cart: settleCart,
         vipId: picked == '会员余额' ? (int.tryParse('${vip!['id']}') ?? 0) : 0,
         phone: picked == '会员余额' ? '${vip!['phone'] ?? ''}' : '',
