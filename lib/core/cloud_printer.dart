@@ -229,9 +229,8 @@ class CloudPrinter {
     required double totalNocode,
     required double totalAll,
     String kaitaiTime = '',
-    String font = '',
+    String font = '', // v3.3.311b 起明细区不再用倍大字体（FS 横向双倍超宽折行），仅标题用 FS2；参数保留兼容旧调用
   }) {
-    String f(String line) => font.isEmpty ? line : '<${font.toUpperCase()}>$line</${font.toUpperCase()}>';
     // v3.3.309e 四列排版：名称左对齐14 / 数量居中4 / 单价右对齐6 / 金额右对齐8（58mm 32字符）
     const wName = 14, wQty = 4, wPrice = 6, wAmount = 8;
     int dispW(String s) {
@@ -270,7 +269,7 @@ class CloudPrinter {
     sb.writeln('开帐员: ${Session.staffName}');
     sb.writeln('打印时间: ${DateTime.now().toString().substring(0, 19)}');
     sb.writeln('--------------------------------');
-    sb.writeln(f(cols('菜品名称', '数量', '单价', '金额')));
+    sb.writeln(cols('菜品名称', '数量', '单价', '金额'));
     var count = 0;
     for (final g in cart) {
       final isNoCode = '${g['goods_id'] ?? ''}' == '0'; // 无码商品：手录临时菜/配餐
@@ -282,10 +281,10 @@ class CloudPrinter {
       var name = '${g['goods_name']}';
       if (dispW(name) > wName) {
         // 名称超宽：单独一行放名称，第二行补价格列（不丢字）
-        sb.writeln(f(name));
-        sb.writeln(f(cols('', '$qty', show ? Fmt.money(price) : '', show ? Fmt.money(sub) : '')));
+        sb.writeln(name);
+        sb.writeln(cols('', '$qty', show ? Fmt.money(price) : '', show ? Fmt.money(sub) : ''));
       } else {
-        sb.writeln(f(cols(name, '$qty', show ? Fmt.money(price) : '', show ? Fmt.money(sub) : '')));
+        sb.writeln(cols(name, '$qty', show ? Fmt.money(price) : '', show ? Fmt.money(sub) : ''));
       }
       final note = '${g['remark'] ?? ''}'.trim();
       if (note.isNotEmpty) sb.writeln('  做法: $note');
@@ -295,9 +294,10 @@ class CloudPrinter {
     final totalShow = showPrice ? totalAll : totalNocode;
     String right(String s) => s.length >= wAmount ? s : ' ' * (wAmount - s.length) + s;
     String sumLine(String label, String amt, {bool big = false}) {
-      // 中文标签按显示宽补齐，保证四行金额右缘对齐在金额列
+      // 中文标签按显示宽补齐，保证四行金额右缘对齐在金额列；
+      // 合计/应付用 <B> 加粗（不用 FS 倍大——横向双倍超宽折行，v3.3.311b）
       final line = padRCJK(label, wName + wQty + wPrice) + right(amt);
-      return big ? f(line) : line;
+      return big ? '<B>$line</B>' : line;
     }
 
     sb.writeln(sumLine('合计:', Fmt.money(totalShow), big: true));
