@@ -34,7 +34,12 @@ class ReceiptPreviewDialog extends StatefulWidget {
 
   /// 指定云打印机 machine_code（空 = 自动选收银小票类型打印机）
   final String machineCode;
-  const ReceiptPreviewDialog({super.key, required this.title, required this.content, this.machineCode = ''});
+
+  /// 扩展动作（v3.3.309c）：如「打印并清台」——显示在小票打印按钮下方；空 = 不显示
+  final String? actionLabel;
+  final Future<void> Function()? onAction;
+  const ReceiptPreviewDialog({super.key, required this.title, required this.content, this.machineCode = '',
+      this.actionLabel, this.onAction});
 
   @override
   State<ReceiptPreviewDialog> createState() => _ReceiptPreviewDialogState();
@@ -42,6 +47,7 @@ class ReceiptPreviewDialog extends StatefulWidget {
 
 class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
   bool printing = false;
+  bool acting = false; // 扩展动作执行中（如打印并清台）
   bool _wide = false; // false = 58mm，true = 80mm
   static const _kPref80 = 'receipt_preview_80mm';
 
@@ -76,6 +82,17 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
       if (mounted) toast(context, '打印失败：$e', error: true);
     }
     if (mounted) setState(() => printing = false);
+  }
+
+  /// 扩展动作（如打印并清台）：执行完由调用方决定后续，这里不自动关闭
+  Future<void> _doAction() async {
+    if (widget.onAction == null || acting) return;
+    setState(() => acting = true);
+    try {
+      await widget.onAction!();
+    } finally {
+      if (mounted) setState(() => acting = false);
+    }
   }
 
   @override
@@ -401,6 +418,15 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
             child: BigButton(printing ? '打印中…' : '打印', onTap: printing ? null : _testPrint, height: 46),
           ),
         ]),
+        // 扩展动作（v3.3.309c）：如消费单「打印并清台」，橙描边整宽按钮
+        if (widget.actionLabel != null && widget.onAction != null) ...[
+          const SizedBox(height: 12),
+          BigButton(acting ? '${widget.actionLabel}中…' : widget.actionLabel!,
+              onTap: acting ? null : _doAction,
+              color: const Color(0xFFFFF4EC),
+              textColor: const Color(0xFFF25C2A),
+              height: 46),
+        ],
       ]),
     );
   }

@@ -231,33 +231,56 @@ class CloudPrinter {
     String font = '',
   }) {
     String f(String line) => font.isEmpty ? line : '<${font.toUpperCase()}>$line</${font.toUpperCase()}>';
+    // v3.3.309c 四列居中排版：名称14 / 数量4 / 单价6 / 金额8（58mm 32字符），列内居中
+    const wName = 14, wQty = 4, wPrice = 6, wAmount = 8;
+    int dispW(String s) {
+      var w = 0;
+      for (final ch in s.runes) {
+        w += ch > 0xFF ? 2 : 1;
+      }
+      return w;
+    }
+
+    String center(String s, int w) {
+      final dw = dispW(s);
+      if (dw >= w) return s;
+      final l = (w - dw) ~/ 2;
+      return ' ' * l + s + ' ' * (w - dw - l);
+    }
+
+    String cols(String name, String qty, String price, String amount) =>
+        center(name, wName) + center(qty, wQty) + center(price, wPrice) + center(amount, wAmount);
+
     final sb = StringBuffer();
     sb.writeln('<FS2><center>餐饮消费账单</center></FS2>');
     sb.writeln('--------------------------------');
-    sb.writeln('账单号: $billNo');
-    sb.writeln('桌号: $tableTitle   人数: $peopleNum');
-    sb.writeln('开帐员: ${Session.staffName}');
-    sb.writeln('打印时间: ${DateTime.now().toString().substring(0, 19)}');
+    sb.writeln('<center>账单号: $billNo</center>');
+    sb.writeln('<center>桌号: $tableTitle   人数: $peopleNum</center>');
+    sb.writeln('<center>开帐员: ${Session.staffName}</center>');
+    sb.writeln('<center>打印时间: ${DateTime.now().toString().substring(0, 19)}</center>');
     sb.writeln('--------------------------------');
-    sb.writeln('菜品名称        数量 单价    金额');
-    var idx = 0;
+    sb.writeln(f(cols('菜品名称', '数量', '单价', '金额')));
     var count = 0;
     for (final g in cart) {
       final isNoCode = '${g['goods_id'] ?? ''}' == '0'; // 无码商品：手录临时菜/配餐
       final qty = int.tryParse('${g['quantity']}') ?? 0;
       final price = double.tryParse('${g['unit_price']}') ?? 0;
       final sub = double.parse((price * qty).toStringAsFixed(2));
-      idx += 1;
       count += qty;
       final show = showPrice || isNoCode; // 无码商品始终显示价格
-      // 单行：序号.名称 + 数量 [+ 单价 金额]
-      sb.writeln(f('$idx.${g['goods_name']}  x$qty'
-          '${show ? '  ¥${Fmt.money(price)}  ¥${Fmt.money(sub)}' : ''}'));
+      var name = '${g['goods_name']}';
+      if (dispW(name) > wName) {
+        // 名称超宽：单独一行放名称，第二行补价格列（不丢字）
+        sb.writeln(f(name));
+        sb.writeln(f(cols('', '$qty', show ? Fmt.money(price) : '', show ? Fmt.money(sub) : '')));
+      } else {
+        sb.writeln(f(cols(name, '$qty', show ? Fmt.money(price) : '', show ? Fmt.money(sub) : '')));
+      }
       final note = '${g['remark'] ?? ''}'.trim();
-      if (note.isNotEmpty) sb.writeln('  做法: $note');
+      if (note.isNotEmpty) sb.writeln('<center>做法: $note</center>');
     }
     sb.writeln('--------------------------------');
-    sb.writeln(f('共 $count 项    合计: ¥${Fmt.money(showPrice ? totalAll : totalNocode)}'));
+    sb.writeln(f('<center>共 $count 项    合计: ¥${Fmt.money(showPrice ? totalAll : totalNocode)}</center>'));
     return sb.toString();
   }
 
