@@ -280,7 +280,19 @@ class CloudPrinter {
       if (note.isNotEmpty) sb.writeln('<center>做法: $note</center>');
     }
     sb.writeln('--------------------------------');
-    sb.writeln(f('<center>共 $count 项    合计: ¥${Fmt.money(showPrice ? totalAll : totalNocode)}</center>'));
+    // 合计区（v3.3.309d，对齐账单样式）：合计/折扣/已支付/应付，金额右对齐在金额列
+    final totalShow = showPrice ? totalAll : totalNocode;
+    String right(String s) => s.length >= wAmount ? s : ' ' * (wAmount - s.length) + s;
+    String sumLine(String label, String amt, {bool big = false}) {
+      final line = label.padRight(wName + wQty + wPrice) + right(amt);
+      return big ? f(line) : line;
+    }
+
+    sb.writeln(sumLine('合计:', Fmt.money(totalShow), big: true));
+    sb.writeln(sumLine('折扣:  0.0', '0.00'));
+    sb.writeln(sumLine('已支付:', '0.00'));
+    sb.writeln('--------------------------------');
+    sb.writeln(sumLine('应付:', Fmt.money(totalShow), big: true));
     return sb.toString();
   }
 

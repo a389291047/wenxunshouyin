@@ -2328,16 +2328,16 @@ class _TableBillDialogState extends State<_TableBillDialog> {
 
   /// 打印并清台（v3.3.309b，v3.3.309c 移入消费单预览弹窗内）：
   /// 消费单场景整桌不收款直接清——存记录（clear=1，后端同步清台+废弃明细）再直打。
-  /// 由 ReceiptPreviewDialog 的扩展动作按钮触发；执行完预览弹窗自动关闭，
-  /// _xiaofeiCleared 置位后由 _xiaofei 负责关账单面板并刷新
+  /// 由 ReceiptPreviewDialog 的扩展动作按钮触发；成功后预览自动关闭，
+  /// _xiaofeiCleared 置位后由 _xiaofei 负责关闭账单面板并刷新（所有弹窗全关，桌台恢复空闲）
   bool _xiaofeiCleared = false;
 
-  Future<void> _xiaofeiClearNow(String content, List<Map<String, dynamic>> xfItems,
+  Future<dynamic> _xiaofeiClearNow(String content, List<Map<String, dynamic>> xfItems,
       bool showPrice, double totalNocode) async {
     final ok = await confirm(context, '打印并清台',
         '「${widget.table['title']}」整桌 ¥${Fmt.money(billTotal)} 不收款，'
         '打印消费单后直接清台（未结算菜品废弃，消费单可在订单页重打/作废）。确定？');
-    if (!ok || !mounted) return;
+    if (!ok || !mounted) return false; // 取消：留在预览
     loadingDialog(context, '打印并清台中…');
     String? err;
     try {
@@ -2357,17 +2357,18 @@ class _TableBillDialogState extends State<_TableBillDialog> {
     } catch (_) {
       err = '网络异常';
     }
-    if (!mounted) return;
+    if (!mounted) return false;
     Navigator.pop(context); // loading
     if (err != null) {
       toast(context, '清台失败：$err', error: true);
-      return;
+      return false; // 失败：预览不关闭，可重试
     }
-    // 记录已存、桌台已清，直打消费单（失败不回滚，可从订单页重打）
+    // 记录已存、桌台已清（后端已把桌台恢复空闲），直打消费单（失败不回滚，可从订单页重打）
     try {
       await CloudPrinter.printManual(content);
     } catch (_) {}
     _xiaofeiCleared = true;
+    return true; // 成功：预览自动关闭 → _xiaofei 关账单面板
   }
 
   /// 预结单（v3.3.82）：预览当前账单 → 确认后发往前台打印机（先出单核对，非正式结算）

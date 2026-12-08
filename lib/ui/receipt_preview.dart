@@ -35,9 +35,10 @@ class ReceiptPreviewDialog extends StatefulWidget {
   /// 指定云打印机 machine_code（空 = 自动选收银小票类型打印机）
   final String machineCode;
 
-  /// 扩展动作（v3.3.309c）：如「打印并清台」——显示在小票打印按钮下方；空 = 不显示
+  /// 扩展动作（v3.3.309c）：如「打印并清台」——显示在小票打印按钮下方；空 = 不显示。
+  /// 动作回调返回 false 表示失败/取消（预览不关闭），其余视为完成（预览自动关闭）
   final String? actionLabel;
-  final Future<void> Function()? onAction;
+  final Future<dynamic> Function()? onAction;
   const ReceiptPreviewDialog({super.key, required this.title, required this.content, this.machineCode = '',
       this.actionLabel, this.onAction});
 
@@ -84,13 +85,17 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
     if (mounted) setState(() => printing = false);
   }
 
-  /// 扩展动作（如打印并清台）：执行完由调用方决定后续，这里不自动关闭
+  /// 扩展动作（如打印并清台）：动作返回 false（失败/取消）时留在预览；
+  /// 否则关闭预览弹窗，由调用方继续关闭下层弹窗
   Future<void> _doAction() async {
     if (widget.onAction == null || acting) return;
     setState(() => acting = true);
+    bool close = true;
     try {
-      await widget.onAction!();
+      final r = await widget.onAction!();
+      if (r == false) close = false;
     } finally {
+      if (mounted && close) Navigator.pop(context);
       if (mounted) setState(() => acting = false);
     }
   }
