@@ -2221,15 +2221,43 @@ class _TableBillDialogState extends State<_TableBillDialog> {
     }
   }
 
-  /// 消费账单（v3.3.309）：提前打印消费单，只记单不结算不动账——
-  /// 正常菜品不显示金额，无码商品（临时菜/配餐）显示金额；复用预结单的打印链路
+  /// 消费单快照与金额口径（v3.3.309b）：
+  /// items=未退菜品（goods_id/名称/数量/单价/做法），totalNocode=无码商品金额，totalAll=整单真实金额
+  List<Map<String, dynamic>> _xiaofeiItems() {
+    final out = <Map<String, dynamic>>[];
+    for (final g in settleCart) {
+      out.add({
+        'goods_id': g['goods_id'],
+        'goods_name': g['goods_name'],
+        'quantity': g['quantity'],
+        'unit_price': g['unit_price'],
+        'remark': g['remark'] ?? '',
+      });
+    }
+    return out;
+  }
+
+  double get _xiaofeiNocodeTotal {
+    double n = 0;
+    for (final g in settleCart) {
+      if ('${g['goods_id'] ?? ''}' == '0') {
+        final p = double.tryParse('${g['unit_price']}') ?? 0;
+        n += p * (int.tryParse('${g['quantity']}') ?? 0);
+      }
+    }
+    return double.parse(n.toStringAsFixed(2));
+  }
+
+  /// 消费账单（v3.3.309b）：提前打印消费单，只记单不结算不动账（不进交班/营收）——
+  /// 菜品价格显示与合计口径跟「消费账单设置」的「菜品显示价格」开关；
+  /// 打印前把记录存入消费单记录表（订单页可重打/作废）。复用预结单的打印链路
   Future<void> _xiaofei() async {
     if (bill.isEmpty) {
       toast(context, '该桌还没有点菜品', error: true);
       return;
     }
-    if (!await PrintPrefs.on('prebill')) {
-      toast(context, '消费单打印已关闭（设置 → 小票打印设置 → 预结单开关）');
+    if (!await PrintPrefs.on('xiaofei')) {
+      toast(context, '消费账单打印已关闭（设置 → 小票打印设置）');
       return;
     }
     final items = settleCart;
@@ -2237,6 +2265,9 @@ class _TableBillDialogState extends State<_TableBillDialog> {
       toast(context, '当前没有未退菜品', error: true);
       return;
     }
+    final showPrice = await PrintPrefs.xiaofeiShowPrice();
+    final xfItems = _xiaofeiItems();
+    final totalNocode = _xiaofeiNocodeTotal;
     // 按绑定的前台机字体出（与预结单同链路）
     final cfgs = await PrinterRoute.printerCfgs('${Session.wenxunId}');
     String frontFont = '';
@@ -2247,16 +2278,100 @@ class _TableBillDialogState extends State<_TableBillDialog> {
       tableTitle: '${widget.table['title']}',
       peopleNum: int.tryParse('${widget.table['people_num']}') ?? 1,
       billNo: widget.kaitaiId,
-      goodsTotal: billTotal,
-      cart: items,
+      cart: xfItems,
+      showPrice: showPrice,
+      totalNocode: totalNocode,
+      totalAll: billTotal,
       font: frontFont,
     );
+    // 只记录：存消费单记录表（失败不阻断打印）
+    try {
+      await Api.xiaofeiSave(
+        kaitaiId: widget.kaitaiId,
+        tableId: int.tryParse('${widget.table['id']}') ?? 0,
+        tableTitle: '${widget.table['title']}',
+        peopleNum: int.tryParse('${widget.table['people_num']}') ?? 1,
+        items: xfItems,
+        totalNocode: totalNocode,
+        totalAll: billTotal,
+        showPrice: showPrice,
+      );
+    } catch (_) {}
+    if (!mounted) return;
     final code = await diningFrontMachineCode();
     if (!mounted) return;
     await showDialog(
       context: context,
       builder: (_) => ReceiptPreviewDialog(title: '消费账单', content: content, machineCode: code),
     );
+  }
+
+  /// 打印并清台（v3.3.309b）：消费单场景整桌不收款直接清——
+  /// 先存消费单记录（clear=1，后端同步把桌台恢复空闲、废弃未结算明细），再直打消费单
+  Future<void> _xiaofeiClear() async {
+    if (bill.isEmpty) {
+      toast(context, '该桌还没有点菜品', error: true);
+      return;
+    }
+    if (!await PrintPrefs.on('xiaofei')) {
+      toast(context, '消费账单打印已关闭（设置 → 小票打印设置）');
+      return;
+    }
+    final items = settleCart;
+    final ok = await confirm(context, '打印并清台',
+        '「${widget.table['title']}」整桌 ¥${Fmt.money(billTotal)} 不收款，'
+        '打印消费单后直接清台（未结算菜品废弃，消费单可在订单页重打/作废）。确定？');
+    if (!ok || !mounted) return;
+    loadingDialog(context, '打印并清台中…');
+    final showPrice = await PrintPrefs.xiaofeiShowPrice();
+    final xfItems = _xiaofeiItems();
+    final totalNocode = _xiaofeiNocodeTotal;
+    final cfgs = await PrinterRoute.printerCfgs('${Session.wenxunId}');
+    String frontFont = '';
+    for (final e in cfgs.entries) {
+      if (e.value.role == 'front') { frontFont = e.value.font; break; }
+    }
+    final content = CloudPrinter.xiaofeiTicket(
+      tableTitle: '${widget.table['title']}',
+      peopleNum: int.tryParse('${widget.table['people_num']}') ?? 1,
+      billNo: widget.kaitaiId,
+      cart: xfItems,
+      showPrice: showPrice,
+      totalNocode: totalNocode,
+      totalAll: billTotal,
+      font: frontFont,
+    );
+    String? err;
+    try {
+      await Api.xiaofeiSave(
+        kaitaiId: widget.kaitaiId,
+        tableId: int.tryParse('${widget.table['id']}') ?? 0,
+        tableTitle: '${widget.table['title']}',
+        peopleNum: int.tryParse('${widget.table['people_num']}') ?? 1,
+        items: xfItems,
+        totalNocode: totalNocode,
+        totalAll: billTotal,
+        showPrice: showPrice,
+        clear: true,
+      );
+    } on ApiError catch (e) {
+      err = e.message;
+    } catch (_) {
+      err = '网络异常';
+    }
+    if (!mounted) return;
+    Navigator.pop(context); // loading
+    if (err != null) {
+      toast(context, '清台失败：$err', error: true);
+      return;
+    }
+    // 记录已存、桌台已清，直打消费单（失败不回滚，可从订单页重打）
+    try {
+      await CloudPrinter.printManual(content);
+    } catch (_) {}
+    if (!mounted) return;
+    Navigator.pop(context); // 关闭账单面板（关闭后 _dishPanel 自动 _load 刷新桌台）
+    toast(context, '已打印消费单并清台');
   }
 
   /// 预结单（v3.3.82）：预览当前账单 → 确认后发往前台打印机（先出单核对，非正式结算）
@@ -3109,6 +3224,25 @@ class _TableBillDialogState extends State<_TableBillDialog> {
                     Icon(Icons.request_quote, size: 19, color: PosTheme.blue),
                     SizedBox(width: 7),
                     Text('消费单', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: PosTheme.blue)),
+                  ]),
+                ),
+              ),
+              const SizedBox(width: 12),
+              // 打印并清台（v3.3.309b）：消费单场景整桌不收款直接清（记录存消费单表，可重打/作废）
+              InkWell(
+                onTap: bill.isEmpty ? null : _xiaofeiClear,
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF4EC),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFF97316).withOpacity(0.4)),
+                  ),
+                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.local_dining, size: 19, color: Color(0xFFF97316)),
+                    SizedBox(width: 7),
+                    Text('打印并清台', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFFF97316))),
                   ]),
                 ),
               ),

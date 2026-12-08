@@ -265,15 +265,18 @@ class _SettingsPageState extends State<SettingsPage> {
       for (final g in PrintPrefs.diningGroups) {
         final members = g['members']!;
         final keys = members.split(',');
-        final isKitchenGroup = keys.contains('kitchen');
+        // 有专属配置项的组显示「设置」：后厨组=明细行开关；消费账单=菜品显示价格
+        final VoidCallback? onSettings = keys.contains('kitchen')
+            ? () => _showKitchenDetailDialog(g['label']!)
+            : keys.contains('xiaofei')
+                ? () => _showXiaofeiDetailDialog()
+                : null;
         rows.add(ticketRow(
           label: g['label']!,
           desc: g['desc']!,
           on: keys.every((k) => printOn[k] ?? true),
           previewKey: g['preview']!,
-          onSettings: isKitchenGroup
-              ? () => _showKitchenDetailDialog(g['label']!)
-              : null,
+          onSettings: onSettings,
           onToggle: (v) async {
             setState(() {
               for (final k in keys) {
@@ -442,6 +445,47 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   /// 后厨单组 · 明细行开关弹窗（菜品行、做法备注必打无开关；存云端随门店同步）
+  /// 消费账单设置弹窗（v3.3.309b）：菜品显示价格开关
+  /// 显示=菜品打印单价金额、合计=整单真实金额；隐藏=合计仅无码商品金额（无码商品始终显示价格）
+  Future<void> _showXiaofeiDetailDialog() async {
+    bool showPrice = await PrintPrefs.xiaofeiShowPrice();
+    if (!mounted) return;
+    await showDialog(
+      context: context,
+      builder: (dctx) => StatefulBuilder(builder: (dctx, setD) {
+        return AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          title: const Text('消费账单设置', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          content: SizedBox(width: 380, child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('菜品显示价格', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 2),
+                Text(showPrice ? '菜品打印单价/金额，合计=整单金额' : '菜品不显示价格，合计=仅无码商品金额',
+                    style: const TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
+              ])),
+              Switch(
+                value: showPrice,
+                activeColor: PosTheme.accent,
+                onChanged: (v) async {
+                  setD(() => showPrice = v);
+                  await PrintPrefs.setXiaofeiShowPrice(v);
+                },
+              ),
+            ]),
+            const SizedBox(height: 6),
+            const Text('无码商品（临时菜/配餐）始终显示单价和金额',
+                style: TextStyle(fontSize: 11.5, color: PosTheme.textHint)),
+          ])),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dctx), child: const Text('完成')),
+          ],
+        );
+      }),
+    );
+  }
+
   Future<void> _showKitchenDetailDialog(String label) async {
     await showDialog(
       context: context,
@@ -520,7 +564,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return '';
   }
 
-  String _sampleTicket(String key) {
+  Future<String> _sampleTicket(String key) async {
     final now = DateTime.now().toString().substring(0, 19);
     switch (key) {
       case 'retail':
@@ -548,6 +592,18 @@ class _SettingsPageState extends State<SettingsPage> {
         ], font: _fontOfRole('kitchen'),
           showTable: kitchenTicketOpts['table'] ?? true, showTime: kitchenTicketOpts['time'] ?? true,
           showStaff: kitchenTicketOpts['staff'] ?? true, showCount: kitchenTicketOpts['count'] ?? true);
+      case 'xiaofei':
+        // 消费账单样票（v3.3.309b）：跟随「菜品显示价格」开关
+        return CloudPrinter.xiaofeiTicket(
+          tableTitle: '大厅8', peopleNum: 4, billNo: 'KT$now示例',
+          cart: [
+            {'goods_id': 1, 'goods_name': '水煮牛肉', 'unit_price': '58.00', 'quantity': 1, 'remark': '少辣'},
+            {'goods_id': 2, 'goods_name': '清蒸鲈鱼', 'unit_price': '68.00', 'quantity': 1},
+            {'goods_id': 0, 'goods_name': '配餐(套)', 'unit_price': '400.00', 'quantity': 3},
+          ],
+          showPrice: await PrintPrefs.xiaofeiShowPrice(),
+          totalNocode: 1200.00, totalAll: 194.00 + 1200.00,
+        );
       case 'front':
         return CloudPrinter.kitchenTicket(tableTitle: '大厅8', tableQuyu: '大厅', cart: [
           {'goods_name': '水煮牛肉', 'quantity': 1, 'remark': '少辣'},
@@ -647,7 +703,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _previewTicket(String key, String label) async {
-    final content = _sampleTicket(key);
+    final content = await _sampleTicket(key);
     if (content.isEmpty) return;
     await showDialog(context: context, builder: (_) => ReceiptPreviewDialog(title: label, content: content));
   }

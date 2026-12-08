@@ -1743,6 +1743,50 @@ class Api {
     });
   }
 
+  /// 消费单保存（v3.3.309，只记单不结算；clear=1 同时清台）
+  static Future<Map<String, dynamic>> xiaofeiSave({
+    required String kaitaiId,
+    required int tableId,
+    required String tableTitle,
+    required int peopleNum,
+    required List<Map<String, dynamic>> items,
+    required double totalNocode,
+    required double totalAll,
+    required bool showPrice,
+    bool clear = false,
+  }) {
+    return post('/shouyin/canyin/xiaofeiSave', {
+      'wenxun_id': Session.wenxunId,
+      'kaitai_id': kaitaiId,
+      'table_id': tableId,
+      'table_title': tableTitle,
+      'people_num': peopleNum,
+      'items': items,
+      'total_nocode': totalNocode,
+      'total_all': totalAll,
+      'show_price': showPrice ? 1 : 0,
+      'clear': clear ? 1 : 0,
+      'operator_id': Session.staffId,
+      'operator_name': Session.staffName,
+    });
+  }
+
+  /// 消费单列表（v3.3.309）
+  static Future<Map<String, dynamic>> xiaofeiLst() {
+    return post('/shouyin/canyin/xiaofeiLst', {'wenxun_id': Session.wenxunId});
+  }
+
+  /// 消费单作废（v3.3.309，需权限码；不进交班/营收）
+  static Future<Map<String, dynamic>> xiaofeiVoid({required int id, required String password}) {
+    return post('/shouyin/canyin/xiaofeiVoid', {
+      'wenxun_id': Session.wenxunId,
+      'id': id,
+      'password': password,
+      'operator_id': Session.staffId,
+      'operator_name': Session.staffName,
+    });
+  }
+
   /// 挂账核销收款
   static Future<Map<String, dynamic>> guazhangSettle(
       {required int id, required String payType}) {

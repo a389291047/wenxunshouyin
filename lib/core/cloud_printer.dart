@@ -215,15 +215,19 @@ class CloudPrinter {
     return sb.toString();
   }
 
-  /// 消费账单模板（v3.3.309）：提前打印消费单，只记单不结算、不动账——
-  /// 正常菜品隐藏单价/金额（只打名称+数量）；无码商品（goods_id=0，临时菜/配餐）显示单价+金额；
-  /// 合计/应付为整单真实金额。复用预结单的打印链路（前台机字体 + 预览确认）
+  /// 消费账单模板（v3.3.309b）：提前打印消费单，只记单不结算、不动账——
+  /// 表头：菜品名称/数量/单价/金额，菜品单行显示；
+  /// [showPrice] true=正常菜品显示单价金额、合计=整单真实金额；
+  /// false=正常菜品只打名称+数量，合计=仅无码商品金额（[totalNocode]）。
+  /// 无码商品（goods_id=0，临时菜/配餐）始终显示单价+金额
   static String xiaofeiTicket({
     required String tableTitle,
     required int peopleNum,
     required String billNo,
-    required double goodsTotal,
     required List<Map<String, dynamic>> cart,
+    required bool showPrice,
+    required double totalNocode,
+    required double totalAll,
     String font = '',
   }) {
     String f(String line) => font.isEmpty ? line : '<${font.toUpperCase()}>$line</${font.toUpperCase()}>';
@@ -235,6 +239,7 @@ class CloudPrinter {
     sb.writeln('开帐员: ${Session.staffName}');
     sb.writeln('打印时间: ${DateTime.now().toString().substring(0, 19)}');
     sb.writeln('--------------------------------');
+    sb.writeln('菜品名称        数量 单价    金额');
     var idx = 0;
     var count = 0;
     for (final g in cart) {
@@ -244,20 +249,15 @@ class CloudPrinter {
       final sub = double.parse((price * qty).toStringAsFixed(2));
       idx += 1;
       count += qty;
-      // 正常菜品：只打名称+数量（不显示金额）；无码商品：加单价/金额
+      final show = showPrice || isNoCode; // 无码商品始终显示价格
+      // 单行：序号.名称 + 数量 [+ 单价 金额]
       sb.writeln(f('$idx.${g['goods_name']}  x$qty'
-          '${isNoCode ? '  ¥${Fmt.money(sub)}' : ''}'));
-      if (isNoCode && price > 0) {
-        sb.writeln('  单价 ¥${Fmt.money(price)}');
-      }
+          '${show ? '  ¥${Fmt.money(price)}  ¥${Fmt.money(sub)}' : ''}'));
       final note = '${g['remark'] ?? ''}'.trim();
       if (note.isNotEmpty) sb.writeln('  做法: $note');
     }
     sb.writeln('--------------------------------');
-    sb.writeln(f('共 $count 项    合计: ¥${Fmt.money(goodsTotal)}'));
-    sb.writeln('已支付: ¥0.00');
-    sb.writeln(f('应付: ¥${Fmt.money(goodsTotal)}'));
-    sb.writeln('※ 消费账单仅供核对，非结算凭证 ※');
+    sb.writeln(f('共 $count 项    合计: ¥${Fmt.money(showPrice ? totalAll : totalNocode)}'));
     return sb.toString();
   }
 

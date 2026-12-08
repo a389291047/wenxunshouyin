@@ -11,6 +11,7 @@ class PrintPrefs {
     {'key': 'kitchen', 'label': '后厨单 / 加菜单', 'desc': '点菜与加菜自动传后厨（按「打印机分配」路由）', 'scope': 'dining'},
     {'key': 'front',   'label': '前台单',        'desc': '点单完成后自动发往前台（整单/分单在「打印机分配」设置）', 'scope': 'dining'},
     {'key': 'prebill', 'label': '预结单',        'desc': '账单「预结单」按钮，先出单后正式结算', 'scope': 'dining'},
+    {'key': 'xiaofei', 'label': '消费账单',     'desc': '账单「消费单」按钮，预打消费单（只记单不结算）', 'scope': 'dining'},
     {'key': 'reorder', 'label': '订单补打小票',   'desc': '订单页「补打小票」按钮；USB直连优先，云打印默认前台收银小票机', 'scope': 'dining'},
     {'key': 'retreat', 'label': '退菜单',        'desc': '退菜时自动通知后厨', 'scope': 'dining'},
     {'key': 'urge',    'label': '催菜单',        'desc': '催菜时自动通知后厨', 'scope': 'dining'},
@@ -48,6 +49,8 @@ class PrintPrefs {
      'members': 'booking', 'preview': 'booking'},
     {'label': '排队号票', 'desc': '排队取号小票',
      'members': 'queue', 'preview': 'queue'},
+    {'label': '消费账单（预打）', 'desc': '账单「消费单」按钮，只记单不结算；「设置」可选菜品是否显示价格',
+     'members': 'xiaofei', 'preview': 'xiaofei'},
   ];
 
   /// 合并组开关状态：全部成员开才显示开
@@ -68,6 +71,18 @@ class PrintPrefs {
   }
 
   static const _prefix = 'print_on_';
+
+  /// 消费单「菜品显示价格」开关（v3.3.309b）：true=菜品显示单价金额、合计=整单真实金额；
+  /// false（默认）=菜品隐藏价格（无码商品仍显示）、合计=仅无码商品金额
+  static Future<bool> xiaofeiShowPrice() async {
+    final sp = await SharedPreferences.getInstance();
+    return sp.getBool('xiaofei_show_price') ?? false;
+  }
+
+  static Future<void> setXiaofeiShowPrice(bool v) async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setBool('xiaofei_show_price', v);
+  }
 
   /// 某类型是否打印（默认全开）
   static Future<bool> on(String key) async {

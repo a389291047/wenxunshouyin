@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'dart:convert';
 import '../../core/api.dart';
 import '../../core/cloud_printer.dart';
 import '../../core/print_prefs.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../../ui/cart_line_dialog.dart' show showPinCodeDialog;
+import '../../ui/receipt_preview.dart';
 import '../../ui/fapiao_dialog.dart';
 import '../../ui/order_card.dart';
 import '../../ui/widgets.dart';
@@ -28,6 +31,7 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
     {'key': 2, 'icon': Icons.smartphone, 'label': '小程序订单', 'desc': '线上订单'},
     {'key': 3, 'icon': Icons.assignment_return, 'label': '退款订单', 'desc': '退款记录'},
     {'key': 4, 'icon': Icons.savings_outlined, 'label': '充值订单', 'desc': '会员充值'},
+    {'key': 6, 'icon': Icons.request_quote, 'label': '消费单', 'desc': '只记录可重打'},
   ];
 
   // 开台/堂食（wx_table_order 分页）
@@ -36,6 +40,9 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
   int pages = 1;
   bool loading = true;
   Map? diningSelected;
+
+  // 消费单记录（v3.3.309，wx_canyin_xiaofei）
+  List xfAll = [];
 
   // 小程序
   List xcxAll = []; // order_from=1 全量
@@ -57,8 +64,21 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
   }
 
   Future<void> _load() async {
-    if (tab > 2 && tab != 5) return; // 退款/充值各自加载
+    if (tab > 2 && tab != 5 && tab != 6) return; // 退款/充值各自加载
     setState(() => loading = true);
+    if (tab == 6) {
+      // 消费单记录（v3.3.309，只记单不结算）
+      try {
+        final r = await Api.xiaofeiLst();
+        if (!mounted) return;
+        setState(() { xfAll = (r['list'] ?? []) as List; loading = false; });
+      } on ApiError catch (e) {
+        if (!mounted) return;
+        setState(() => loading = false);
+        toast(context, e.message, error: true);
+      }
+      return;
+    }
     try {
       if (tab == 5) {
         // 挂账订单（v3.3.274）：遍历堂食已结算分页，收集挂账未核销的单
@@ -151,7 +171,7 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
   void _switchTab(int v) {
     if (tab == v) return;
     setState(() { tab = v; loading = true; page = 1; diningSelected = null; });
-    if (v <= 2 || v == 5) {
+    if (v <= 2 || v == 5 || v == 6) {
       _load();
     } else {
       setState(() => loading = false);
@@ -225,9 +245,139 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
       case 3: return _refundBody();
       case 4: return _chongzhiBody();
       case 5: return _tableBody(5);
+      case 6: return _xiaofeiBody();
       case 0:
       case 1:
       default: return _tableBody(tab == 0 ? 0 : 1);
+    }
+  }
+
+  // ==================== 消费单记录（v3.3.309，只记单不结算） ====================
+
+  Widget _xiaofeiBody() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 0, 24),
+      child: AppCard(
+        padding: EdgeInsets.zero,
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+            child: Row(children: [
+              const Text('消费单（只记录，不进交班/营收）',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+              const Spacer(),
+              Text('共 ${xfAll.length} 张', style: const TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
+            ]),
+          ),
+          const Divider(height: 1, color: PosTheme.line),
+          Expanded(child: loading
+              ? const Center(child: CircularProgressIndicator(color: PosTheme.accent))
+              : xfAll.isEmpty
+                  ? const EmptyView('暂无消费单记录')
+                  : RefreshIndicator(
+                      onRefresh: _load,
+                      color: PosTheme.accent,
+                      child: ListView.separated(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        itemCount: xfAll.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1, color: PosTheme.line),
+                        itemBuilder: (_, i) => _xiaofeiRow(xfAll[i] as Map),
+                      ),
+                    )),
+        ]),
+      ),
+    );
+  }
+
+  Widget _xiaofeiRow(Map r) {
+    final showPrice = '${r['show_price'] ?? 0}' == '1';
+    final cleared = '${r['clear_flag'] ?? 0}' == '1';
+    final total = double.tryParse('${r['total_nocode']}') ?? 0;
+    final totalAll = double.tryParse('${r['total_all']}') ?? 0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(children: [
+        Container(width: 38, height: 38,
+          decoration: BoxDecoration(color: PosTheme.blue.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+          child: const Icon(Icons.request_quote, size: 19, color: PosTheme.blue)),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Flexible(child: Text('${r['table_title'] ?? ''}',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                maxLines: 1, overflow: TextOverflow.ellipsis)),
+            const SizedBox(width: 6),
+            if (cleared) TagChip('已清台', color: const Color(0xFFF97316)),
+          ]),
+          const SizedBox(height: 3),
+          Text('账单号 ${r['kaitai_id'] ?? ''} · ${r['create_time'] ?? ''} · ${r['operator_name'] ?? ''}',
+              style: const TextStyle(fontSize: 12, color: PosTheme.textSub),
+              maxLines: 1, overflow: TextOverflow.ellipsis),
+        ])),
+        Text('¥${Fmt.money(showPrice ? totalAll : total)}',
+            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: PosTheme.textMain)),
+        const SizedBox(width: 10),
+        // 重打（v3.3.309）：按记录快照重建小票预览
+        TextButton.icon(
+          onPressed: () => _xiaofeiReprint(r),
+          style: TextButton.styleFrom(foregroundColor: PosTheme.blue, padding: const EdgeInsets.symmetric(horizontal: 8)),
+          icon: const Icon(Icons.print_outlined, size: 16),
+          label: const Text('重打'),
+        ),
+        // 作废（v3.3.309）：权限码校验，作废后记录不再显示
+        TextButton.icon(
+          onPressed: () => _xiaofeiVoid(r),
+          style: TextButton.styleFrom(foregroundColor: PosTheme.red, padding: const EdgeInsets.symmetric(horizontal: 8)),
+          icon: const Icon(Icons.delete_outline, size: 16),
+          label: const Text('作废'),
+        ),
+      ]),
+    );
+  }
+
+  /// 重打消费单：按记录快照重建（口径跟随记录里的 show_price）
+  Future<void> _xiaofeiReprint(Map r) async {
+    List items = [];
+    try {
+      items = jsonDecode('${r['items'] ?? '[]'}') as List;
+    } catch (_) {}
+    final content = CloudPrinter.xiaofeiTicket(
+      tableTitle: '${r['table_title'] ?? ''}',
+      peopleNum: int.tryParse('${r['people_num']}') ?? 1,
+      billNo: '${r['kaitai_id'] ?? ''}',
+      cart: items.cast<Map<String, dynamic>>(),
+      showPrice: '${r['show_price'] ?? 0}' == '1',
+      totalNocode: double.tryParse('${r['total_nocode']}') ?? 0,
+      totalAll: double.tryParse('${r['total_all']}') ?? 0,
+    );
+    if (!mounted) return;
+    await showDialog(
+      context: context,
+      builder: (_) => ReceiptPreviewDialog(title: '消费账单 · 重打', content: content),
+    );
+  }
+
+  /// 作废消费单：需输入权限码（与现金充值/退款同一套），作废后不再显示、不进任何统计
+  Future<void> _xiaofeiVoid(Map r) async {
+    final pwd = await showPinCodeDialog(context,
+        title: '作废消费单',
+        sub: '作废「${r['table_title'] ?? ''}」的消费单记录（${r['kaitai_id'] ?? ''}），需输入权限密码');
+    if (pwd == null || pwd.isEmpty || !mounted) return;
+    loadingDialog(context, '作废中…');
+    try {
+      final resp = await Api.xiaofeiVoid(id: int.tryParse('${r['id']}') ?? 0, password: pwd);
+      if (!mounted) return;
+      Navigator.pop(context); // loading
+      if ('${resp['code']}' == '200') {
+        toast(context, '消费单已作废');
+        _load();
+      } else {
+        toast(context, '${resp['msg'] ?? '作废失败'}', error: true);
+      }
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      Navigator.pop(context);
+      toast(context, e.message, error: true);
     }
   }
 
