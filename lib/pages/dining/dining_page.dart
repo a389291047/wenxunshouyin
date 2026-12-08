@@ -2291,6 +2291,7 @@ class _TableBillDialogState extends State<_TableBillDialog> {
       showPrice: showPrice,
       totalNocode: totalNocode,
       totalAll: billTotal,
+      kaitaiTime: '${widget.table['kaitai_time'] ?? ''}',
       font: frontFont,
     );
     // 只记录：存消费单记录表（失败不阻断打印）

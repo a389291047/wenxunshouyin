@@ -228,10 +228,11 @@ class CloudPrinter {
     required bool showPrice,
     required double totalNocode,
     required double totalAll,
+    String kaitaiTime = '',
     String font = '',
   }) {
     String f(String line) => font.isEmpty ? line : '<${font.toUpperCase()}>$line</${font.toUpperCase()}>';
-    // v3.3.309c 四列居中排版：名称14 / 数量4 / 单价6 / 金额8（58mm 32字符），列内居中
+    // v3.3.309e 四列排版：名称左对齐14 / 数量居中4 / 单价右对齐6 / 金额右对齐8（58mm 32字符）
     const wName = 14, wQty = 4, wPrice = 6, wAmount = 8;
     int dispW(String s) {
       var w = 0;
@@ -241,6 +242,8 @@ class CloudPrinter {
       return w;
     }
 
+    String padRCJK(String s, int w) => dispW(s) >= w ? s : s + ' ' * (w - dispW(s)); // 左对齐
+    String padLCJK(String s, int w) => dispW(s) >= w ? s : ' ' * (w - dispW(s)) + s; // 右对齐
     String center(String s, int w) {
       final dw = dispW(s);
       if (dw >= w) return s;
@@ -249,15 +252,23 @@ class CloudPrinter {
     }
 
     String cols(String name, String qty, String price, String amount) =>
-        center(name, wName) + center(qty, wQty) + center(price, wPrice) + center(amount, wAmount);
+        padRCJK(name, wName) + center(qty, wQty) + padLCJK(price, wPrice) + padLCJK(amount, wAmount);
 
     final sb = StringBuffer();
-    sb.writeln('<FS2><center>餐饮消费账单</center></FS2>');
+    // v3.3.309e 头部：店铺名大字居中，其余信息逐行左对齐
+    if (Session.shopName.isNotEmpty) {
+      sb.writeln('<FS2><center>${Session.shopName}</center></FS2>');
+    }
+    sb.writeln('<center>餐饮消费账单</center>');
     sb.writeln('--------------------------------');
-    sb.writeln('<center>账单号: $billNo</center>');
-    sb.writeln('<center>桌号: $tableTitle   人数: $peopleNum</center>');
-    sb.writeln('<center>开帐员: ${Session.staffName}</center>');
-    sb.writeln('<center>打印时间: ${DateTime.now().toString().substring(0, 19)}</center>');
+    sb.writeln('订单号: $billNo');
+    sb.writeln('桌台: $tableTitle');
+    sb.writeln('人数: $peopleNum');
+    if (kaitaiTime.isNotEmpty) {
+      sb.writeln('开台时间: ${kaitaiTime.substring(0, kaitaiTime.length > 19 ? 19 : kaitaiTime.length)}');
+    }
+    sb.writeln('开帐员: ${Session.staffName}');
+    sb.writeln('打印时间: ${DateTime.now().toString().substring(0, 19)}');
     sb.writeln('--------------------------------');
     sb.writeln(f(cols('菜品名称', '数量', '单价', '金额')));
     var count = 0;
@@ -277,14 +288,15 @@ class CloudPrinter {
         sb.writeln(f(cols(name, '$qty', show ? Fmt.money(price) : '', show ? Fmt.money(sub) : '')));
       }
       final note = '${g['remark'] ?? ''}'.trim();
-      if (note.isNotEmpty) sb.writeln('<center>做法: $note</center>');
+      if (note.isNotEmpty) sb.writeln('  做法: $note');
     }
     sb.writeln('--------------------------------');
     // 合计区（v3.3.309d，对齐账单样式）：合计/折扣/已支付/应付，金额右对齐在金额列
     final totalShow = showPrice ? totalAll : totalNocode;
     String right(String s) => s.length >= wAmount ? s : ' ' * (wAmount - s.length) + s;
     String sumLine(String label, String amt, {bool big = false}) {
-      final line = label.padRight(wName + wQty + wPrice) + right(amt);
+      // 中文标签按显示宽补齐，保证四行金额右缘对齐在金额列
+      final line = padRCJK(label, wName + wQty + wPrice) + right(amt);
       return big ? f(line) : line;
     }
 
