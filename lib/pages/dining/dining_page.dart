@@ -2221,6 +2221,44 @@ class _TableBillDialogState extends State<_TableBillDialog> {
     }
   }
 
+  /// 消费账单（v3.3.309）：提前打印消费单，只记单不结算不动账——
+  /// 正常菜品不显示金额，无码商品（临时菜/配餐）显示金额；复用预结单的打印链路
+  Future<void> _xiaofei() async {
+    if (bill.isEmpty) {
+      toast(context, '该桌还没有点菜品', error: true);
+      return;
+    }
+    if (!await PrintPrefs.on('prebill')) {
+      toast(context, '消费单打印已关闭（设置 → 小票打印设置 → 预结单开关）');
+      return;
+    }
+    final items = settleCart;
+    if (items.isEmpty) {
+      toast(context, '当前没有未退菜品', error: true);
+      return;
+    }
+    // 按绑定的前台机字体出（与预结单同链路）
+    final cfgs = await PrinterRoute.printerCfgs('${Session.wenxunId}');
+    String frontFont = '';
+    for (final e in cfgs.entries) {
+      if (e.value.role == 'front') { frontFont = e.value.font; break; }
+    }
+    final content = CloudPrinter.xiaofeiTicket(
+      tableTitle: '${widget.table['title']}',
+      peopleNum: int.tryParse('${widget.table['people_num']}') ?? 1,
+      billNo: widget.kaitaiId,
+      goodsTotal: billTotal,
+      cart: items,
+      font: frontFont,
+    );
+    final code = await diningFrontMachineCode();
+    if (!mounted) return;
+    await showDialog(
+      context: context,
+      builder: (_) => ReceiptPreviewDialog(title: '消费账单', content: content, machineCode: code),
+    );
+  }
+
   /// 预结单（v3.3.82）：预览当前账单 → 确认后发往前台打印机（先出单核对，非正式结算）
   Future<void> _prebill() async {
     if (bill.isEmpty) {
@@ -3052,6 +3090,25 @@ class _TableBillDialogState extends State<_TableBillDialog> {
                     Icon(Icons.receipt, size: 19, color: Color(0xFF8B5CF6)),
                     SizedBox(width: 7),
                     Text('预结单', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF8B5CF6))),
+                  ]),
+                ),
+              ),
+              const SizedBox(width: 12),
+              // 消费账单（v3.3.309）：提前打印消费单（只记单不结算，正常菜不显示金额，无码商品显示）
+              InkWell(
+                onTap: bill.isEmpty ? null : _xiaofei,
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: PosTheme.blue.withOpacity(0.4)),
+                  ),
+                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.request_quote, size: 19, color: PosTheme.blue),
+                    SizedBox(width: 7),
+                    Text('消费单', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: PosTheme.blue)),
                   ]),
                 ),
               ),
