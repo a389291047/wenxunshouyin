@@ -245,7 +245,6 @@ class CloudPrinter {
     }
 
     String padRCJK(String s, int w) => dispW(s) >= w ? s : s + ' ' * (w - dispW(s)); // 左对齐
-    String padLCJK(String s, int w) => dispW(s) >= w ? s : ' ' * (w - dispW(s)) + s; // 右对齐
     String center(String s, int w) {
       final dw = dispW(s);
       if (dw >= w) return s;
@@ -253,8 +252,10 @@ class CloudPrinter {
       return ' ' * l + s + ' ' * (w - dw - l);
     }
 
+    // v3.3.311d 四列全部列内居中：表头与数据行同一居中规则，垂直方向天然对齐
+    // （此前数量居中/单价金额右对齐与居中表头错位，视觉变形）
     String cols(String name, String qty, String price, String amount) =>
-        padRCJK(name, wName) + center(qty, wQty) + padLCJK(price, wPrice) + padLCJK(amount, wAmount);
+        padRCJK(name, wName) + center(qty, wQty) + center(price, wPrice) + center(amount, wAmount);
 
     /// 名称按显示宽拆分（最多 [maxLines] 行，最后一行超出截断，不影响数量/单价/金额列）
     List<String> splitName(String s, int w, int maxLines) {
@@ -315,13 +316,12 @@ class CloudPrinter {
       if (note.isNotEmpty) sb.writeln('  做法: $note');
     }
     sb.writeln('--------------------------------');
-    // 合计区（v3.3.309d，对齐账单样式）：合计/折扣/已支付/应付，金额右对齐在金额列
+    // 合计区（v3.3.309d，对齐账单样式）：合计/折扣/已支付/应付
     final totalShow = showPrice ? totalAll : totalNocode;
-    String right(String s) => s.length >= wAmount ? s : ' ' * (wAmount - s.length) + s;
     String sumLine(String label, String amt, {bool big = false}) {
-      // 中文标签按显示宽补齐，保证四行金额右缘对齐在金额列；
-      // 合计/应付用 <B> 加粗（不用 FS 倍大——横向双倍超宽折行，v3.3.311b）
-      final line = padRCJK(label, wName + wQty + wPrice) + right(amt);
+      // v3.3.311d：金额也改金额列居中（与表头「金额」垂直对齐，不再右对齐错位）；
+      // 中文标签按显示宽补齐；合计/应付用 <B> 加粗（不用 FS 倍大——横向双倍超宽折行）
+      final line = padRCJK(label, wName + wQty + wPrice) + center(amt, wAmount);
       return big ? '<B>$line</B>' : line;
     }
 
