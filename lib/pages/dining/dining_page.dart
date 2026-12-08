@@ -2277,23 +2277,20 @@ class _TableBillDialogState extends State<_TableBillDialog> {
     final showPrice = await PrintPrefs.xiaofeiShowPrice();
     final xfItems = _xiaofeiItems();
     final totalNocode = _xiaofeiNocodeTotal;
-    // 按绑定的前台机字体出（与预结单同链路）
-    final cfgs = await PrinterRoute.printerCfgs('${Session.wenxunId}');
-    String frontFont = '';
-    for (final e in cfgs.entries) {
-      if (e.value.role == 'front') { frontFont = e.value.font; break; }
-    }
-    final content = CloudPrinter.xiaofeiTicket(
-      tableTitle: '${widget.table['title']}',
-      peopleNum: int.tryParse('${widget.table['people_num']}') ?? 1,
-      billNo: widget.kaitaiId,
-      cart: xfItems,
-      showPrice: showPrice,
-      totalNocode: totalNocode,
-      totalAll: billTotal,
-      kaitaiTime: '${widget.table['kaitai_time'] ?? ''}',
-      font: frontFont,
-    );
+    // v3.3.311c：自动纸宽——58mm(32字符)/80mm(48字符)各生成一份，预览/打印跟随所选纸型
+    String buildTicket(int chars) => CloudPrinter.xiaofeiTicket(
+          tableTitle: '${widget.table['title']}',
+          peopleNum: int.tryParse('${widget.table['people_num']}') ?? 1,
+          billNo: widget.kaitaiId,
+          cart: xfItems,
+          showPrice: showPrice,
+          totalNocode: totalNocode,
+          totalAll: billTotal,
+          kaitaiTime: '${widget.table['kaitai_time'] ?? ''}',
+          chars: chars,
+        );
+    final content = buildTicket(32);
+    final content80 = buildTicket(48);
     // 只记录：存消费单记录表（失败不阻断打印）
     try {
       await Api.xiaofeiSave(
@@ -2314,9 +2311,9 @@ class _TableBillDialogState extends State<_TableBillDialog> {
     await showDialog(
       context: context,
       builder: (_) => ReceiptPreviewDialog(
-        title: '消费账单', content: content, machineCode: code,
+        title: '消费账单', content: content, content80: content80, machineCode: code,
         actionLabel: '打印并清台',
-        onAction: () => _xiaofeiClearNow(content, xfItems, showPrice, totalNocode),
+        onAction: (wide) => _xiaofeiClearNow(wide ? content80 : content, xfItems, showPrice, totalNocode),
       ),
     );
     if (!mounted) return;

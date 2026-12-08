@@ -230,9 +230,12 @@ class CloudPrinter {
     required double totalAll,
     String kaitaiTime = '',
     String font = '', // v3.3.311b 起明细区不再用倍大字体（FS 横向双倍超宽折行），仅标题用 FS2；参数保留兼容旧调用
+    int chars = 32, // v3.3.311c 自动纸宽：58mm=32 / 80mm=48，四列均分
   }) {
-    // v3.3.309e 四列排版：名称左对齐14 / 数量居中4 / 单价右对齐6 / 金额右对齐8（58mm 32字符）
-    const wName = 14, wQty = 4, wPrice = 6, wAmount = 8;
+    // v3.3.311c 四列平均分配：每列宽 = chars/4，列内对齐不受菜名长短影响——
+    // 名称左对齐 / 数量居中 / 单价、金额右对齐；名称超列宽拆两行（最多两行，超出截断）
+    final colW = chars ~/ 4;
+    final wName = colW, wQty = colW, wPrice = colW, wAmount = chars - colW * 3;
     int dispW(String s) {
       var w = 0;
       for (final ch in s.runes) {
@@ -253,6 +256,29 @@ class CloudPrinter {
     String cols(String name, String qty, String price, String amount) =>
         padRCJK(name, wName) + center(qty, wQty) + padLCJK(price, wPrice) + padLCJK(amount, wAmount);
 
+    /// 名称按显示宽拆分（最多 [maxLines] 行，最后一行超出截断，不影响数量/单价/金额列）
+    List<String> splitName(String s, int w, int maxLines) {
+      final out = <String>[];
+      var buf = StringBuffer();
+      var bufW = 0;
+      for (final ch in s.runes) {
+        final cw = ch > 0xFF ? 2 : 1;
+        if (bufW + cw > w) {
+          out.add(buf.toString());
+          buf = StringBuffer()..writeCharCode(ch);
+          bufW = cw;
+          if (out.length >= maxLines) {
+            return out; // 已到行数上限：剩余内容截断
+          }
+        } else {
+          buf.writeCharCode(ch);
+          bufW += cw;
+        }
+      }
+      out.add(buf.toString());
+      return out;
+    }
+
     final sb = StringBuffer();
     // v3.3.309e 头部：店铺名大字居中，其余信息逐行左对齐
     if (Session.shopName.isNotEmpty) {
@@ -270,21 +296,20 @@ class CloudPrinter {
     sb.writeln('打印时间: ${DateTime.now().toString().substring(0, 19)}');
     sb.writeln('--------------------------------');
     sb.writeln(cols('菜品名称', '数量', '单价', '金额'));
-    var count = 0;
     for (final g in cart) {
       final isNoCode = '${g['goods_id'] ?? ''}' == '0'; // 无码商品：手录临时菜/配餐
       final qty = int.tryParse('${g['quantity']}') ?? 0;
       final price = double.tryParse('${g['unit_price']}') ?? 0;
       final sub = double.parse((price * qty).toStringAsFixed(2));
-      count += qty;
       final show = showPrice || isNoCode; // 无码商品始终显示价格
-      var name = '${g['goods_name']}';
-      if (dispW(name) > wName) {
-        // 名称超宽：单独一行放名称，第二行补价格列（不丢字）
-        sb.writeln(name);
-        sb.writeln(cols('', '$qty', show ? Fmt.money(price) : '', show ? Fmt.money(sub) : ''));
-      } else {
-        sb.writeln(cols(name, '$qty', show ? Fmt.money(price) : '', show ? Fmt.money(sub) : ''));
+      final qtyStr = '$qty';
+      final priceStr = show ? Fmt.money(price) : '';
+      final amountStr = show ? Fmt.money(sub) : '';
+      // v3.3.311c：名称超列宽拆两行（超出截断），数量/单价/金额始终在首行、列位不受影响
+      final parts = splitName('${g['goods_name']}', wName, 2);
+      sb.writeln(cols(parts[0], qtyStr, priceStr, amountStr));
+      for (var i = 1; i < parts.length; i++) {
+        sb.writeln(cols(parts[i], '', '', ''));
       }
       final note = '${g['remark'] ?? ''}'.trim();
       if (note.isNotEmpty) sb.writeln('  做法: $note');

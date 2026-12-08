@@ -35,11 +35,16 @@ class ReceiptPreviewDialog extends StatefulWidget {
   /// 指定云打印机 machine_code（空 = 自动选收银小票类型打印机）
   final String machineCode;
 
+  /// 80mm 版内容（v3.3.311c，可选）：提供后切到「80mm 小票」时显示/打印此内容；
+  /// 不提供则两种纸型显示同一份 content
+  final String? content80;
+
   /// 扩展动作（v3.3.309c）：如「打印并清台」——显示在小票打印按钮下方；空 = 不显示。
-  /// 动作回调返回 false 表示失败/取消（预览不关闭），其余视为完成（预览自动关闭）
+  /// 动作回调返回 false 表示失败/取消（预览不关闭），其余视为完成（预览自动关闭）；
+  /// 回调参数 = 当前纸型是否 80mm（v3.3.311c，用于按纸宽选打印内容）
   final String? actionLabel;
-  final Future<dynamic> Function()? onAction;
-  const ReceiptPreviewDialog({super.key, required this.title, required this.content, this.machineCode = '',
+  final Future<dynamic> Function(bool wide)? onAction;
+  const ReceiptPreviewDialog({super.key, required this.title, required this.content, this.machineCode = '', this.content80,
       this.actionLabel, this.onAction});
 
   @override
@@ -48,6 +53,9 @@ class ReceiptPreviewDialog extends StatefulWidget {
 
 class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
   bool printing = false;
+
+  /// 当前显示/打印的内容（按纸型自动选择，v3.3.311c）
+  String get _activeContent => (_wide && widget.content80 != null) ? widget.content80! : widget.content;
   bool acting = false; // 扩展动作执行中（如打印并清台）
   bool _wide = false; // false = 58mm，true = 80mm
   static const _kPref80 = 'receipt_preview_80mm';
@@ -74,7 +82,7 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
     if (printing) return;
     setState(() => printing = true);
     try {
-      await CloudPrinter.printFront(widget.content, machineCode: widget.machineCode);
+      await CloudPrinter.printFront(_activeContent, machineCode: widget.machineCode);
       if (!mounted) return;
       toast(context, '已发送打印');
     } on ApiError catch (e) {
@@ -92,7 +100,7 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
     setState(() => acting = true);
     bool close = true;
     try {
-      final r = await widget.onAction!();
+      final r = await widget.onAction!(_wide);
       if (r == false) close = false;
     } finally {
       if (mounted && close) Navigator.pop(context);
@@ -274,7 +282,7 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: _renderLines(widget.content, _spec),
+                    children: _renderLines(_activeContent, _spec),
                   ),
                 ),
               ),
