@@ -785,7 +785,7 @@ class _ShiftPageState extends State<ShiftPage> {
         // v3.3.313l：笔数移到左侧标签（今日营业额 · N 笔），金额右侧
         if ((double.tryParse('${stats['canyin']}') ?? 0) > 0) ...[
           _kvRow(Icons.restaurant, const Color(0xFFF97316),
-              '今日营业额 · ${stats['bishu'] ?? 0} 笔', '¥${Fmt.money(stats['canyin'])}'),
+              '今日营业额（${stats['bishu'] ?? 0} 笔）', '¥${Fmt.money(stats['canyin'])}'),
         ],
         // 开台统计（v3.3.313b）：就餐中桌台 + 未结算金额
         if (kaitaiIng > 0 || kaitaiAmount > 0) ...[
@@ -812,8 +812,8 @@ class _ShiftPageState extends State<ShiftPage> {
           Expanded(child: _adjCol(Icons.savings_outlined, PosTheme.green, '抹零', mollenTotal, '$mollenCount 笔')),
           Expanded(child: _adjCol(Icons.percent, const Color(0xFFE5484D), '整单折扣', wholeRateTotal, '$wholeRateCount 笔')),
           Expanded(child: _adjCol(Icons.edit_outlined, const Color(0xFFA9660A), '整单改价', repriceTotal, '$repriceCount 笔')),
-          // v3.3.313n：笔数改括号格式放标签里（与餐饮构成卡「挂账未核销（2 笔）」一致）
-          Expanded(child: _adjCol(Icons.assignment_return_outlined, PosTheme.red, '退款（$refundCount 笔）', refundAmount, '')),
+          // v3.3.313o：笔数恢复金额下面小字（与其他列一致）
+          Expanded(child: _adjCol(Icons.assignment_return_outlined, PosTheme.red, '退款', refundAmount, '$refundCount 笔')),
         ]),
       ]),
     );
