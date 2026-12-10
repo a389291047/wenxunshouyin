@@ -1158,7 +1158,9 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
             pay1Money: t,
             cart: cartPayload
                 .map((m) => {
-                      'goods_id': m['id'],
+                      // goods_id 是 int 列：无码商品 id 为 custom_xxx 字符串，strict 模式
+                      // 插入直接报 Incorrect integer value——一律强转（非数字=0 无码）
+                      'goods_id': int.tryParse('${m['id']}') ?? 0,
                       'goods_name': m['name'],
                       'quantity': m['quantity'],
                       'unit_price': m['price'],
@@ -1278,7 +1280,9 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
           pay1Money: t,
           cart: cartPayload
               .map((m) => {
-                    'goods_id': m['id'],
+                    // goods_id 是 int 列：无码商品 id 为 custom_xxx 字符串，strict 模式
+                    // 插入直接报 Incorrect integer value——一律强转（非数字=0 无码）
+                    'goods_id': int.tryParse('${m['id']}') ?? 0,
                     'goods_name': m['name'],
                     'quantity': m['quantity'],
                     'unit_price': m['price'],
