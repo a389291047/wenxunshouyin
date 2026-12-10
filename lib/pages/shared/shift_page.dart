@@ -641,7 +641,7 @@ class _ShiftPageState extends State<ShiftPage> {
         border: Border.all(color: PosTheme.accent.withOpacity(0.16)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('本班次总营业额', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: PosTheme.textSub)),
+        const Text('今日营业额', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: PosTheme.textSub)),
         const SizedBox(height: 10),
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Padding(
@@ -698,8 +698,6 @@ class _ShiftPageState extends State<ShiftPage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           const Text('店内收款', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-          const SizedBox(width: 6),
-          const Text('点击下方图例可隐藏 / 显示折线', style: TextStyle(fontSize: 11, color: PosTheme.textHint)),
           const Spacer(),
           Text('合计 ¥${Fmt.money(sum)}', style: const TextStyle(fontSize: 13, color: PosTheme.textSub)),
         ]),
@@ -784,9 +782,10 @@ class _ShiftPageState extends State<ShiftPage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Text('餐饮构成', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
-        // v3.3.313j：开台营业额恢复全量口径（wx_table_order 开台+不开台直结），堂食拆分行移除
+        // v3.3.313k：「今日营业额」全量口径（table_order 开台+不开台）+ 收款笔数
         if ((double.tryParse('${stats['canyin']}') ?? 0) > 0) ...[
-          _kvRow(Icons.restaurant, const Color(0xFFF97316), '开台营业额', '¥${Fmt.money(stats['canyin'])}'),
+          _kvRow(Icons.restaurant, const Color(0xFFF97316), '今日营业额',
+              '¥${Fmt.money(stats['canyin'])} · ${stats['bishu'] ?? 0} 笔'),
         ],
         // 开台统计（v3.3.313b）：就餐中桌台 + 未结算金额
         if (kaitaiIng > 0 || kaitaiAmount > 0) ...[
