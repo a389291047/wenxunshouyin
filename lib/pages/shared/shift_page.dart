@@ -696,11 +696,11 @@ class _ShiftPageState extends State<ShiftPage> {
     return AppCard(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          const Text('店内收款', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-          const Spacer(),
-          Text('合计 ¥${Fmt.money(sum)}', style: const TextStyle(fontSize: 13, color: PosTheme.textSub)),
-        ]),
+        // v3.3.313l：标题文字移除，只留右侧合计
+        Align(
+          alignment: Alignment.centerRight,
+          child: Text('合计 ¥${Fmt.money(sum)}', style: const TextStyle(fontSize: 13, color: PosTheme.textSub)),
+        ),
         const SizedBox(height: 12),
         Row(children: [
           for (var i = 0; i < lines.length; i++) ...[
@@ -782,10 +782,10 @@ class _ShiftPageState extends State<ShiftPage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Text('餐饮构成', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
-        // v3.3.313k：「今日营业额」全量口径（table_order 开台+不开台）+ 收款笔数
+        // v3.3.313l：笔数移到左侧标签（今日营业额 · N 笔），金额右侧
         if ((double.tryParse('${stats['canyin']}') ?? 0) > 0) ...[
-          _kvRow(Icons.restaurant, const Color(0xFFF97316), '今日营业额',
-              '¥${Fmt.money(stats['canyin'])} · ${stats['bishu'] ?? 0} 笔'),
+          _kvRow(Icons.restaurant, const Color(0xFFF97316),
+              '今日营业额 · ${stats['bishu'] ?? 0} 笔', '¥${Fmt.money(stats['canyin'])}'),
         ],
         // 开台统计（v3.3.313b）：就餐中桌台 + 未结算金额
         if (kaitaiIng > 0 || kaitaiAmount > 0) ...[
