@@ -1145,52 +1145,106 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
       }
       loadingDialog(context, '会员扣款中…');
       try {
-        final r = await Api.memberPay(
-          wenxunId: Session.wenxunId,
-          vipId: int.tryParse('${vip!['id']}') ?? 0,
-          phone: '${vip!['phone'] ?? ''}',
-          total: t,
-          originalTotal: total, // 商品原价合计（t 为券后应收，v3.3.219）
-          cart: cartPayload,
-          totalCount: count,
-          renyuanId: Session.staffId, // 会员单归属收银员（v3.3.240，交班统计）
-          cashierName: Session.staffName,
-          wholeRate: wholeRate, // 整单折扣/改价落库（v3.3.246）
-          wholeAmount: wholeCutAmt,
-          jifenNum: jifenNum, // 积分抵现落库+扣分（v3.3.296l）
-          jifenDeduct: jifenDeduct,
-        );
-        if (!mounted) return;
-        Navigator.pop(context); // loading
-        if ('${r['code']}' != '200') {
-          toast(context, '${r['msg'] ?? '会员扣款失败'}', error: true);
-          return;
+        // v3.3.313c 餐饮商户堂食模式：会员余额扣款+落 wx_table_order（同 directSettle 口径），
+        // 不再落零售 wx_order；零售商户走 memberPay 不变
+        if (Session.hangye == 2) {
+          final dr = await Api.directSettle(
+            wenxunId: Session.wenxunId,
+            operatorId: Session.staffId,
+            operatorName: Session.staffName,
+            goodsTotal: total,
+            finalTotal: t,
+            pay1Type: '会员余额',
+            pay1Money: t,
+            cart: cartPayload
+                .map((m) => {
+                      'goods_id': m['id'],
+                      'goods_name': m['name'],
+                      'quantity': m['quantity'],
+                      'unit_price': m['price'],
+                      'unit': m['unit'],
+                      'remark': '',
+                    })
+                .toList(),
+            vipId: int.tryParse('${vip!['id']}') ?? 0,
+            phone: '${vip!['phone'] ?? ''}',
+            payOrderNo: xyfOrderNo,
+            payChannel: xyfChannel,
+          );
+          if (!mounted) return;
+          Navigator.pop(context); // loading
+          if ('${dr['code']}' != '200') {
+            toast(context, '${dr['msg'] ?? '会员扣款失败'}', error: true);
+            return;
+          }
+          final orderNo = '${dr['data']?['order_sn'] ?? dr['order_sn'] ?? ''}';
+          _reportCouponUse(orderNo);
+          if (await PrintPrefs.on('retail')) {
+            CloudPrinter.printRetail(
+              CloudPrinter.retailReceipt(
+                orderNo: orderNo, payMethod: picked, total: t, coupon: coupon,
+                mollen: mollen,
+                wholeDiscount: wholeCutAmt,
+                wholeLabel: wholeReprice ? '整单改价' : (wholeRate > 0 ? '整单折扣 ${_rateText(wholeRate)}折' : ''),
+                jifenNum: jifenNum, jifenDeduct: jifenDeduct,
+                cart: cart.map((l) => {'name': l.goods['title'], 'price': l.unitPrice, 'quantity': l.payNum, 'unit': l.byWeight ? l.unit : '', 'gift_qty': l.giftQty, if (l.isVipPriced) 'vip_priced': 1}).toList(),
+                vipName: '${vip!['name'] ?? vip!['xm'] ?? ''}',
+                vipPhone: '${vip!['phone'] ?? ''}',
+                vipId: await PrintPrefs.on('vipqr') ? int.tryParse('${vip!['id']}') ?? 0 : 0,
+              ),
+              alsoCloud: cart.any((l) => l.byWeight),
+            ).catchError((_) => <String, dynamic>{});
+          }
+          _clearCart(confirm: false);
+          showDialog(context: context, builder: (_) => PaySuccessDialog(orderNo: orderNo, total: t, method: picked));
+        } else {
+          final r = await Api.memberPay(
+            wenxunId: Session.wenxunId,
+            vipId: int.tryParse('${vip!['id']}') ?? 0,
+            phone: '${vip!['phone'] ?? ''}',
+            total: t,
+            originalTotal: total, // 商品原价合计（t 为券后应收，v3.3.219）
+            cart: cartPayload,
+            totalCount: count,
+            renyuanId: Session.staffId, // 会员单归属收银员（v3.3.240，交班统计）
+            cashierName: Session.staffName,
+            wholeRate: wholeRate, // 整单折扣/改价落库（v3.3.246）
+            wholeAmount: wholeCutAmt,
+            jifenNum: jifenNum, // 积分抵现落库+扣分（v3.3.296l）
+            jifenDeduct: jifenDeduct,
+          );
+          if (!mounted) return;
+          Navigator.pop(context); // loading
+          if ('${r['code']}' != '200') {
+            toast(context, '${r['msg'] ?? '会员扣款失败'}', error: true);
+            return;
+          }
+          final orderNo = '${r['order_number'] ?? r['order_id'] ?? ''}';
+          // 会员支付后剩余金额（v3.3.249）：优先后端返回的 balance，未返回时按本机余额扣减兜底
+          final balAfter = double.tryParse('${r['balance'] ?? ''}') ??
+              double.parse((_vipBalance() - t).toStringAsFixed(2));
+          _reportCouponUse(orderNo); // 桌面用券上报（v3.3.292f，fire-and-forget）
+          if (await PrintPrefs.on('retail')) {
+            final vipQr = await PrintPrefs.on('vipqr'); // 会员服务二维码开关（v3.3.292e）
+            CloudPrinter.printRetail(
+              CloudPrinter.retailReceipt(
+                orderNo: orderNo, payMethod: picked, total: t, coupon: coupon,
+                mollen: mollen,
+                wholeDiscount: wholeCutAmt, // 整单折扣/改价小票行（v3.3.246）
+                wholeLabel: wholeReprice ? '整单改价' : (wholeRate > 0 ? '整单折扣 ${_rateText(wholeRate)}折' : ''),
+                jifenNum: jifenNum, jifenDeduct: jifenDeduct, // 积分抵扣小票行（v3.3.296l）
+                cart: cart.map((l) => {'name': l.goods['title'], 'price': l.unitPrice, 'quantity': l.payNum, 'unit': l.byWeight ? l.unit : '', 'gift_qty': l.giftQty, if (l.isVipPriced) 'vip_priced': 1}).toList(),
+                vipName: '${vip!['name'] ?? vip!['xm'] ?? ''}', // 会员昵称/手机号（v3.3.249）
+                vipPhone: '${vip!['phone'] ?? ''}',
+                vipBalance: balAfter, // 卡内余额（会员支付专用）
+                vipId: vipQr ? int.tryParse('${vip!['id']}') ?? 0 : 0, // 会员服务二维码（v3.3.292c，可关）
+              ),
+              alsoCloud: cart.any((l) => l.byWeight), // 称重订单云打印机同步一份（v3.3.214）
+            ).catchError((_) => <String, dynamic>{});
+          }
+          _clearCart(confirm: false); // 收款成功自动清空，不弹确认框
+          showDialog(context: context, builder: (_) => PaySuccessDialog(orderNo: orderNo, total: t, method: picked));
         }
-        final orderNo = '${r['order_number'] ?? r['order_id'] ?? ''}';
-        // 会员支付后剩余金额（v3.3.249）：优先后端返回的 balance，未返回时按本机余额扣减兜底
-        final balAfter = double.tryParse('${r['balance'] ?? ''}') ??
-            double.parse((_vipBalance() - t).toStringAsFixed(2));
-        _reportCouponUse(orderNo); // 桌面用券上报（v3.3.292f，fire-and-forget）
-        if (await PrintPrefs.on('retail')) {
-          final vipQr = await PrintPrefs.on('vipqr'); // 会员服务二维码开关（v3.3.292e）
-          CloudPrinter.printRetail(
-            CloudPrinter.retailReceipt(
-              orderNo: orderNo, payMethod: picked, total: t, coupon: coupon,
-              mollen: mollen,
-              wholeDiscount: wholeCutAmt, // 整单折扣/改价小票行（v3.3.246）
-              wholeLabel: wholeReprice ? '整单改价' : (wholeRate > 0 ? '整单折扣 ${_rateText(wholeRate)}折' : ''),
-              jifenNum: jifenNum, jifenDeduct: jifenDeduct, // 积分抵扣小票行（v3.3.296l）
-              cart: cart.map((l) => {'name': l.goods['title'], 'price': l.unitPrice, 'quantity': l.payNum, 'unit': l.byWeight ? l.unit : '', 'gift_qty': l.giftQty, if (l.isVipPriced) 'vip_priced': 1}).toList(),
-              vipName: '${vip!['name'] ?? vip!['xm'] ?? ''}', // 会员昵称/手机号（v3.3.249）
-              vipPhone: '${vip!['phone'] ?? ''}',
-              vipBalance: balAfter, // 卡内余额（会员支付专用）
-              vipId: vipQr ? int.tryParse('${vip!['id']}') ?? 0 : 0, // 会员服务二维码（v3.3.292c，可关）
-            ),
-            alsoCloud: cart.any((l) => l.byWeight), // 称重订单云打印机同步一份（v3.3.214）
-          ).catchError((_) => <String, dynamic>{});
-        }
-        _clearCart(confirm: false); // 收款成功自动清空，不弹确认框
-        showDialog(context: context, builder: (_) => PaySuccessDialog(orderNo: orderNo, total: t, method: picked));
       } on ApiError catch (e) {
         if (mounted) Navigator.pop(context);
         toast(context, e.message, error: true);
@@ -1200,26 +1254,75 @@ class _RetailCashierPageState extends State<RetailCashierPage> {
 
     loadingDialog(context, '创建订单…');
     try {
-      final r = await Api.retailOrderAdd(
-        wenxunId: Session.wenxunId,
-        renyuanId: Session.staffId,
-        total: t,
-        originalTotal: total, // 活动/券前原价合计（v3.3.222，补打小票显示优惠）
-        paymentMethod: picked,
-        vipId: vip == null ? 0 : int.tryParse('${vip!['id']}') ?? 0,
-        cart: cartPayload,
-        payOrderNo: xyfOrderNo,
-        payChannel: xyfChannel,
-        mollen: mollen, // 现金抹零落库（v3.3.239，交班统计/补打小票共用）
-        wholeRate: wholeRate, // 整单折扣/改价落库（v3.3.246）
-        wholeAmount: wholeCutAmt,
-        comboPay: comboLines, // 组合支付明细（v3.3.258，≥2 笔才传）
-        jifenNum: jifenNum, // 积分抵现落库+扣分（v3.3.296l）
-        jifenDeduct: jifenDeduct,
-      );
+      // v3.3.313c 餐饮商户堂食模式：落 wx_table_order（/api/tableorder/add direct=1），
+      // 不再写零售 wx_order——开台/堂食/直结统一进餐饮订单表，交班/订单统计不乱；零售商户不变
+      final Map<String, dynamic> r;
+      String orderNo = '';
+      if (Session.hangye == 2) {
+        // 支付方式映射到 wx_table_order.pay1_type 枚举：会员支付→会员余额；
+        // 扫码收款按星驿付渠道还原（1支付宝 2微信 9银联 12数币→其他）
+        String payType = picked;
+        if (payType == '会员支付') payType = '会员余额';
+        if (payType == '扫码收款') {
+          payType = xyfChannel == 1
+              ? '支付宝'
+              : (xyfChannel == 2 || xyfChannel == 0 ? '微信支付' : '其他');
+        }
+        final dr = await Api.directSettle(
+          wenxunId: Session.wenxunId,
+          operatorId: Session.staffId,
+          operatorName: Session.staffName,
+          goodsTotal: total, // 券前原价合计
+          finalTotal: t,
+          pay1Type: payType,
+          pay1Money: t,
+          cart: cartPayload
+              .map((m) => {
+                    'goods_id': m['id'],
+                    'goods_name': m['name'],
+                    'quantity': m['quantity'],
+                    'unit_price': m['price'],
+                    'unit': m['unit'],
+                    'remark': '',
+                  })
+              .toList(),
+          vipId: vip == null ? 0 : int.tryParse('${vip!['id']}') ?? 0,
+          phone: vip == null ? '' : '${vip!['phone'] ?? ''}',
+          payOrderNo: xyfOrderNo,
+          payChannel: xyfChannel,
+        );
+        if (!mounted) return;
+        Navigator.pop(context);
+        if ('${dr['code']}' != '200') {
+          toast(context, '${dr['msg'] ?? '落单失败'}', error: true);
+          return;
+        }
+        r = dr;
+        orderNo = '${dr['data']?['order_sn'] ?? dr['order_sn'] ?? ''}';
+      } else {
+        final rr = await Api.retailOrderAdd(
+          wenxunId: Session.wenxunId,
+          renyuanId: Session.staffId,
+          total: t,
+          originalTotal: total, // 活动/券前原价合计（v3.3.222，补打小票显示优惠）
+          paymentMethod: picked,
+          vipId: vip == null ? 0 : int.tryParse('${vip!['id']}') ?? 0,
+          cart: cartPayload,
+          payOrderNo: xyfOrderNo,
+          payChannel: xyfChannel,
+          mollen: mollen, // 现金抹零落库（v3.3.239，交班统计/补打小票共用）
+          wholeRate: wholeRate, // 整单折扣/改价落库（v3.3.246）
+          wholeAmount: wholeCutAmt,
+          comboPay: comboLines, // 组合支付明细（v3.3.258，≥2 笔才传）
+          jifenNum: jifenNum, // 积分抵现落库+扣分（v3.3.296l）
+          jifenDeduct: jifenDeduct,
+        );
+        if (!mounted) return;
+        Navigator.pop(context);
+        r = rr;
+        orderNo = '${rr['orderNumber'] ?? rr['order_number'] ?? ''}';
+      }
       if (!mounted) return;
-      Navigator.pop(context);
-      final orderNo = '${r['orderNumber'] ?? r['order_number'] ?? ''}';
       _reportCouponUse(orderNo); // 桌面用券上报（v3.3.292f，fire-and-forget）
 
       // 现金结算自动弹钱箱（v3.3.202，异步不阻塞收银；0 元单不弹，v3.3.247）
