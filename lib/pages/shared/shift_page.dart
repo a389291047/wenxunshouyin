@@ -135,12 +135,66 @@ class _ShiftPageState extends State<ShiftPage> {
           ro.add(o);
         }
 
-        // 来源1：小程序订单退款 + 抹零/整单折扣/分时营业额
+        // 来源1：
         try {
-          // v3.3.293f：拉近 8 天（覆盖现金/会员 7 天退款窗口，退款按 refund_time 归当天），
-          // 不再全量拉单；统计口径不变（分时/抹零/折扣仍按 create_time==今天 过滤）
-          final s8 = _day(DateTime(now.year, now.month, now.day).subtract(const Duration(days: 8)));
-          final orders = await Api.ordersRange(Session.wenxunId, start: s8, end: today);
+          if (Session.hangye == 2) {
+            // v3.3.313 餐饮版：堂食订单在 wx_table_order（下面 wx_order 统计只覆盖零售/小程序单，
+            // 餐饮版营业额/笔数/支付方式恒为 0）——拉已结算单（status=1）按 settle_time 归当天，
+            // 支付方式按 pay1/2/3 拆桶（组合支付逐笔归桶），抹零=manual_prefer、整单折扣=discount_*
+            int p = 1, tp = 1;
+            do {
+              final r = await Api.diningOrders(Session.wenxunId, p, 50, 1);
+              final d = (r['data'] ?? {}) as Map;
+              tp = int.tryParse('${d['pages']}') ?? 1;
+              for (final raw in ((d['list'] ?? []) as List)) {
+                final o = Map<String, dynamic>.from(raw as Map);
+                final st = '${o['settle_time'] ?? ''}';
+                if (!st.startsWith(today)) continue;
+                zy += double.tryParse('${o['final_total'] ?? 0}') ?? 0;
+                bs++;
+                final h = (st.length >= 13 ? int.tryParse(st.substring(11, 13)) : -1) ?? -1;
+                final inH = h >= 0 && h < 24;
+                void bucket(String t, double m) {
+                  if (m <= 0) return;
+                  if (t.contains('现金')) {
+                    xj += m;
+                    if (inH) hCash[h] += m;
+                  } else if (t.contains('会员')) {
+                    vipS += m;
+                    if (inH) hVip[h] += m;
+                  } else if (t == '挂账' || t == '免单') {
+                    // 挂账/免单：计营业额但不进现金/会员/扫码收款桶
+                  } else {
+                    sm += m;
+                    if (inH) hScan[h] += m;
+                  }
+                }
+
+                bucket('${o['pay1_type'] ?? ''}', double.tryParse('${o['pay1_money'] ?? 0}') ?? 0);
+                bucket('${o['pay2_type'] ?? ''}', double.tryParse('${o['pay2_money'] ?? 0}') ?? 0);
+                bucket('${o['pay3_type'] ?? ''}', double.tryParse('${o['pay3_money'] ?? 0}') ?? 0);
+                // 当天抹零（wx_table_order.manual_prefer）
+                final mol = double.tryParse('${o['manual_prefer'] ?? 0}') ?? 0;
+                if (mol > 0) {
+                  molT += mol;
+                  molC++;
+                }
+                // 当天整单折扣（wx_table_order.discount_rate<1 且 discount_amount>0）
+                final dr = double.tryParse('${o['discount_rate'] ?? 1}') ?? 1;
+                final da = double.tryParse('${o['discount_amount'] ?? 0}') ?? 0;
+                if (dr > 0 && dr < 1 && da > 0.004) {
+                  wRateT += da;
+                  wRateC++;
+                }
+              }
+              p++;
+            } while (p <= tp && p <= 40);
+            statsFromOrders = true;
+          } else {
+            // v3.3.293f：拉近 8 天（覆盖现金/会员 7 天退款窗口，退款按 refund_time 归当天），
+            // 不再全量拉单；统计口径不变（分时/抹零/折扣仍按 create_time==今天 过滤）
+            final s8 = _day(DateTime(now.year, now.month, now.day).subtract(const Duration(days: 8)));
+            final orders = await Api.ordersRange(Session.wenxunId, start: s8, end: today);
           for (final o in orders) {
             final ct = '${o['create_time'] ?? ''}';
             if (ct.startsWith(today)) {
@@ -199,6 +253,7 @@ class _ShiftPageState extends State<ShiftPage> {
             addIfToday(o, '${o['refund_time'] ?? o['update_time'] ?? ''}', 'refund_amount');
           }
           statsFromOrders = true; // 订单拉取成功：顶部汇总用本地计算值
+          }
         } catch (_) {}
 
         // 来源2：堂食/收银统一退款记录（wx_refund，status=2 退款成功）
