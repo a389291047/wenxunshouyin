@@ -61,6 +61,9 @@ class _ShiftPageState extends State<ShiftPage> {
   double flowCashRecharge = 0;
   // 备付金（v3.3.239）：放在钱箱的起始现金，本机可改，交班小票打印
   double pettyCash = 0;
+  // 开台统计（v3.3.313b，餐饮版）：就餐中桌台数 + 未结算金额（后端 jintian 返回）
+  int kaitaiIng = 0;
+  double kaitaiAmount = 0;
 
   /// 备付金存储 key（按商户隔离，本机独立——钱箱实物在哪台机器就记在哪台）
   String get _pettyKey => 'shift_petty_cash_${Session.wenxunId}';
@@ -380,6 +383,8 @@ class _ShiftPageState extends State<ShiftPage> {
         flowScanRecharge = czFlowS;
         flowCashRecharge = czFlowC;
         pettyCash = petty;
+        kaitaiIng = int.tryParse('${s['kaitai_ing']}') ?? 0;
+        kaitaiAmount = double.tryParse('${s['kaitai_amount']}') ?? 0;
         cloudOn = cOn;
         usbOn = uOn;
         loading = false;
@@ -415,6 +420,8 @@ class _ShiftPageState extends State<ShiftPage> {
         couponCount: couponCount,
         pettyCash: pettyCash,
         drawerCash: drawerCash,
+        kaitaiIng: kaitaiIng,
+        kaitaiAmount: kaitaiAmount,
       );
 
   /// 修改备付金（v3.3.239）
@@ -469,6 +476,8 @@ class _ShiftPageState extends State<ShiftPage> {
         'gz_unsettled_count': gzUnsettledCount,
         'gz_settled': gzSettled,
         'gz_settled_count': gzSettledCount,
+        'kaitai_ing': kaitaiIng,
+        'kaitai_amount': kaitaiAmount,
         'petty_cash': pettyCash,
         'drawer_cash': drawerCash,
         'counted_cash': 0,
@@ -769,8 +778,14 @@ class _ShiftPageState extends State<ShiftPage> {
         const Text('餐饮构成', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
         if ((double.tryParse('${stats['canyin']}') ?? 0) > 0 || (double.tryParse('${stats['lingshou']}') ?? 0) > 0) ...[
-          _kvRow(Icons.restaurant, const Color(0xFFF97316), '开台营业额', '¥${Fmt.money(stats['canyin'])}'),
-          _kvRow(Icons.storefront_outlined, PosTheme.green, '堂食营业额', '¥${Fmt.money(stats['lingshou'])}'),
+          // v3.3.313b 修正标签：后端 canyin=堂食营业额（wx_table_order）、lingshou=零售营业额（wx_order）
+          _kvRow(Icons.restaurant, const Color(0xFFF97316), '堂食营业额', '¥${Fmt.money(stats['canyin'])}'),
+          _kvRow(Icons.storefront_outlined, PosTheme.green, '零售营业额', '¥${Fmt.money(stats['lingshou'])}'),
+        ],
+        // 开台统计（v3.3.313b）：就餐中桌台 + 未结算金额
+        if (kaitaiIng > 0 || kaitaiAmount > 0) ...[
+          _kvRow(Icons.table_bar_outlined, PosTheme.blue, '就餐中（开台）', '$kaitaiIng 桌'),
+          _kvRow(Icons.hourglass_top_outlined, const Color(0xFFA9660A), '未结算金额', '¥${Fmt.money(kaitaiAmount)}'),
         ],
         if (gzUnsettledCount > 0 || gzSettledCount > 0) ...[
           _kvRow(Icons.receipt_long_outlined, PosTheme.red, '挂账未核销（$gzUnsettledCount 笔）', '¥${Fmt.money(gzUnsettled)}'),

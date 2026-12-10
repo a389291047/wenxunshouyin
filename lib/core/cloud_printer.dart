@@ -695,6 +695,9 @@ class CloudPrinter {
     int couponCount = 0,
     double pettyCash = 0,
     double drawerCash = 0,
+    // 开台统计（v3.3.313b，餐饮版）：就餐中桌台数/未结算金额，有数据才打印
+    int kaitaiIng = 0,
+    double kaitaiAmount = 0,
   }) {
     final sb = StringBuffer();
     sb.writeln('<FS2><center>交班单</center></FS2>');
@@ -730,6 +733,12 @@ class CloudPrinter {
       sb.writeln('--------------------------------');
       sb.writeln('挂账未核销: ¥${Fmt.money(gzUnsettled)} ($gzUnsettledCount 笔)');
       sb.writeln('今日已核销: ¥${Fmt.money(gzSettled)} ($gzSettledCount 笔)');
+    }
+    // 开台统计（v3.3.313b，餐饮版）：就餐中桌台 + 未结算金额（不计入营业额/收款）
+    if (kaitaiIng > 0 || kaitaiAmount > 0) {
+      sb.writeln('--------------------------------');
+      sb.writeln('就餐中(开台): $kaitaiIng 桌');
+      sb.writeln('未结算金额: ¥${Fmt.money(kaitaiAmount)}');
     }
     // 会员充值（v3.3.173）：当天没有充值就不打印这段
     if (czCount > 0) {
