@@ -812,7 +812,8 @@ class _ShiftPageState extends State<ShiftPage> {
           Expanded(child: _adjCol(Icons.savings_outlined, PosTheme.green, '抹零', mollenTotal, '$mollenCount 笔')),
           Expanded(child: _adjCol(Icons.percent, const Color(0xFFE5484D), '整单折扣', wholeRateTotal, '$wholeRateCount 笔')),
           Expanded(child: _adjCol(Icons.edit_outlined, const Color(0xFFA9660A), '整单改价', repriceTotal, '$repriceCount 笔')),
-          Expanded(child: _adjCol(Icons.assignment_return_outlined, PosTheme.red, '退款', refundAmount, '$refundCount 笔')),
+          // v3.3.313n：笔数改括号格式放标签里（与餐饮构成卡「挂账未核销（2 笔）」一致）
+          Expanded(child: _adjCol(Icons.assignment_return_outlined, PosTheme.red, '退款（$refundCount 笔）', refundAmount, '')),
         ]),
       ]),
     );
