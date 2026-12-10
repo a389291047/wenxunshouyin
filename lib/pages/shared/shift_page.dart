@@ -812,30 +812,10 @@ class _ShiftPageState extends State<ShiftPage> {
           Expanded(child: _adjCol(Icons.savings_outlined, PosTheme.green, '抹零', mollenTotal, '$mollenCount 笔')),
           Expanded(child: _adjCol(Icons.percent, const Color(0xFFE5484D), '整单折扣', wholeRateTotal, '$wholeRateCount 笔')),
           Expanded(child: _adjCol(Icons.edit_outlined, const Color(0xFFA9660A), '整单改价', repriceTotal, '$repriceCount 笔')),
-          Expanded(child: _refundCol()),
+          Expanded(child: _adjCol(Icons.assignment_return_outlined, PosTheme.red, '退款', refundAmount, '$refundCount 笔')),
         ]),
       ]),
     );
-  }
-
-  /// 退款列（v3.3.313f）：显示退款金额 + 笔数（不再显示「不计入统计」灰字）
-  Widget _refundCol() {
-    final has = refundCount > 0 || refundAmount > 0;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        Container(
-          width: 26, height: 26,
-          decoration: BoxDecoration(color: PosTheme.red.withOpacity(0.12), borderRadius: BorderRadius.circular(7)),
-          child: const Icon(Icons.assignment_return_outlined, color: PosTheme.red, size: 15),
-        ),
-        const SizedBox(width: 7),
-        const Flexible(child: Text('退款', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
-      ]),
-      const SizedBox(height: 9),
-      Text('−¥${Fmt.money(refundAmount)}', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: has ? PosTheme.red : PosTheme.textMain)),
-      const SizedBox(height: 4),
-      Text('$refundCount 笔', style: const TextStyle(fontSize: 11, color: PosTheme.textHint)),
-    ]);
   }
 
   Widget _adjCol(IconData icon, Color c, String label, double amount, String sub) {
