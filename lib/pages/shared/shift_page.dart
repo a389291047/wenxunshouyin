@@ -422,6 +422,9 @@ class _ShiftPageState extends State<ShiftPage> {
         drawerCash: drawerCash,
         kaitaiIng: kaitaiIng,
         kaitaiAmount: kaitaiAmount,
+        // 堂食/零售拆分（v3.3.313e，餐饮版与页面餐饮构成卡同步）
+        canyinTotal: double.tryParse('${stats['canyin']}') ?? 0,
+        lingshouTotal: double.tryParse('${stats['lingshou']}') ?? 0,
       );
 
   /// 修改备付金（v3.3.239）

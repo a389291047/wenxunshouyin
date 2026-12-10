@@ -1109,8 +1109,10 @@ class Api {
 
   // ==================== 交班 / 打印 ====================
 
-  static Future<Map<String, dynamic>> shiftStats(int renyuanId) async {
-    return post('/shouyin/jiaoban/jintian', {'renyuan_id': renyuanId});
+  static Future<Map<String, dynamic>> shiftStats(int renyuanId, {int? wenxunId}) async {
+    // v3.3.313e：补传 wenxun_id——后端 jintian 堂食段/开台统计此前无商户过滤，
+    // 多商户部署时统计混入其他商户数据（截图 40 桌/¥5079 全平台口径实锤）
+    return post('/shouyin/jiaoban/jintian', {'renyuan_id': renyuanId, 'wenxun_id': wenxunId ?? Session.wenxunId});
   }
 
   /// 交班数据落库（v3.3.293f）：打印交班单前提交本页统计，后端存 wx_shift_record；

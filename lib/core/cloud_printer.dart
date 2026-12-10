@@ -698,6 +698,9 @@ class CloudPrinter {
     // 开台统计（v3.3.313b，餐饮版）：就餐中桌台数/未结算金额，有数据才打印
     int kaitaiIng = 0,
     double kaitaiAmount = 0,
+    // 堂食/零售营业额拆分（v3.3.313e，餐饮版交班单与页面同步）：非零才打印
+    double canyinTotal = 0,
+    double lingshouTotal = 0,
   }) {
     final sb = StringBuffer();
     sb.writeln('<FS2><center>交班单</center></FS2>');
@@ -707,6 +710,11 @@ class CloudPrinter {
     sb.writeln('日期: ${Session.shiftStart}');
     sb.writeln('--------------------------------');
     sb.writeln('营业总额: ¥${Fmt.money(zongyingye)}');
+    // 堂食/零售拆分（v3.3.313e，餐饮版）：与交班页「餐饮构成」卡同步
+    if (canyinTotal > 0 || lingshouTotal > 0) {
+      sb.writeln('其中堂食: ¥${Fmt.money(canyinTotal)}');
+      sb.writeln('其中零售: ¥${Fmt.money(lingshouTotal)}');
+    }
     sb.writeln('收款笔数: ${bishu.toInt()}');
     sb.writeln('会员支付: ¥${Fmt.money(vip)}');
     sb.writeln('现金收款: ¥${Fmt.money(xianjin)}');
