@@ -819,7 +819,10 @@ class _RefundDialogState extends State<RefundDialog> {
     for (var i = 0; i < widget.goods.length; i++) {
       final g = widget.goods[i];
       final price = double.tryParse('${g['price'] ?? g['unit_price'] ?? 0}') ?? 0;
-      s += price * (refundQty[i]);
+      // v3.3.313j：赠送件不退款——应退件数扣除赠送数量，赠送部分金额不计入退款
+      final gift = double.tryParse('${g['gift_qty'] ?? 0}') ?? 0;
+      final q = refundQty[i] - gift;
+      s += price * (q > 0 ? q : 0);
     }
     return double.tryParse(s.toStringAsFixed(2)) ?? 0;
   }

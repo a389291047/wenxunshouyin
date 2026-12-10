@@ -422,9 +422,6 @@ class _ShiftPageState extends State<ShiftPage> {
         drawerCash: drawerCash,
         kaitaiIng: kaitaiIng,
         kaitaiAmount: kaitaiAmount,
-        // 开台/堂食营业额拆分（v3.3.313g，餐饮版与页面餐饮构成卡同步）
-        canyinTotal: double.tryParse('${stats['kaitai_total']}') ?? 0,
-        lingshouTotal: double.tryParse('${stats['tangshi_total']}') ?? 0,
       );
 
   /// 修改备付金（v3.3.239）
@@ -787,11 +784,9 @@ class _ShiftPageState extends State<ShiftPage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Text('餐饮构成', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
-        // v3.3.313g 商户口径：kaitai_total(wx_table_order table_id>0)=开台营业额、
-        // tangshi_total(不开台快收：table_order table_id=0 直结 + wx_order)=堂食营业额
-        if ((double.tryParse('${stats['kaitai_total']}') ?? 0) > 0 || (double.tryParse('${stats['tangshi_total']}') ?? 0) > 0) ...[
-          _kvRow(Icons.restaurant, const Color(0xFFF97316), '开台营业额', '¥${Fmt.money(stats['kaitai_total'])}'),
-          _kvRow(Icons.storefront_outlined, PosTheme.green, '堂食营业额', '¥${Fmt.money(stats['tangshi_total'])}'),
+        // v3.3.313j：开台营业额恢复全量口径（wx_table_order 开台+不开台直结），堂食拆分行移除
+        if ((double.tryParse('${stats['canyin']}') ?? 0) > 0) ...[
+          _kvRow(Icons.restaurant, const Color(0xFFF97316), '开台营业额', '¥${Fmt.money(stats['canyin'])}'),
         ],
         // 开台统计（v3.3.313b）：就餐中桌台 + 未结算金额
         if (kaitaiIng > 0 || kaitaiAmount > 0) ...[
