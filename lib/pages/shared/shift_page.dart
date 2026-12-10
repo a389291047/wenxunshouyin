@@ -422,9 +422,9 @@ class _ShiftPageState extends State<ShiftPage> {
         drawerCash: drawerCash,
         kaitaiIng: kaitaiIng,
         kaitaiAmount: kaitaiAmount,
-        // 堂食/零售拆分（v3.3.313e，餐饮版与页面餐饮构成卡同步）
-        canyinTotal: double.tryParse('${stats['canyin']}') ?? 0,
-        lingshouTotal: double.tryParse('${stats['lingshou']}') ?? 0,
+        // 开台/堂食营业额拆分（v3.3.313g，餐饮版与页面餐饮构成卡同步）
+        canyinTotal: double.tryParse('${stats['kaitai_total']}') ?? 0,
+        lingshouTotal: double.tryParse('${stats['tangshi_total']}') ?? 0,
       );
 
   /// 修改备付金（v3.3.239）
@@ -481,6 +481,9 @@ class _ShiftPageState extends State<ShiftPage> {
         'gz_settled_count': gzSettledCount,
         'kaitai_ing': kaitaiIng,
         'kaitai_amount': kaitaiAmount,
+        // 开台/堂食营业额落库（v3.3.313g，wx_shift_record 自动补列；零售商户不传=0 不影响）
+        'kaitai_total': double.tryParse('${stats['kaitai_total']}') ?? 0,
+        'tangshi_total': double.tryParse('${stats['tangshi_total']}') ?? 0,
         'petty_cash': pettyCash,
         'drawer_cash': drawerCash,
         'counted_cash': 0,
@@ -784,11 +787,11 @@ class _ShiftPageState extends State<ShiftPage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Text('餐饮构成', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
-        if ((double.tryParse('${stats['canyin']}') ?? 0) > 0 || (double.tryParse('${stats['lingshou']}') ?? 0) > 0) ...[
-          // v3.3.313f 商户口径命名：canyin(wx_table_order)=开台营业额、lingshou(wx_order)=堂食营业额
-          // （堂食模式快收单落 wx_order、开台/外卖/直结落 wx_table_order，按落表位置命名）
-          _kvRow(Icons.restaurant, const Color(0xFFF97316), '开台营业额', '¥${Fmt.money(stats['canyin'])}'),
-          _kvRow(Icons.storefront_outlined, PosTheme.green, '堂食营业额', '¥${Fmt.money(stats['lingshou'])}'),
+        // v3.3.313g 商户口径：kaitai_total(wx_table_order table_id>0)=开台营业额、
+        // tangshi_total(不开台快收：table_order table_id=0 直结 + wx_order)=堂食营业额
+        if ((double.tryParse('${stats['kaitai_total']}') ?? 0) > 0 || (double.tryParse('${stats['tangshi_total']}') ?? 0) > 0) ...[
+          _kvRow(Icons.restaurant, const Color(0xFFF97316), '开台营业额', '¥${Fmt.money(stats['kaitai_total'])}'),
+          _kvRow(Icons.storefront_outlined, PosTheme.green, '堂食营业额', '¥${Fmt.money(stats['tangshi_total'])}'),
         ],
         // 开台统计（v3.3.313b）：就餐中桌台 + 未结算金额
         if (kaitaiIng > 0 || kaitaiAmount > 0) ...[
