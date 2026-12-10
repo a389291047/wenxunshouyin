@@ -588,7 +588,10 @@ class _ShiftPageState extends State<ShiftPage> {
                 ? Center(child: Text(error!, style: const TextStyle(color: PosTheme.red)))
                 : SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
-                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    // v3.3.313f IntrinsicHeight：让右栏拉伸到与左栏等高（打印卡填满底部空白；
+                    // 左栏均为普通卡片无滚动组件，IntrinsicHeight 安全）
+                    child: IntrinsicHeight(
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       // ---------- 左栏 ----------
                       Expanded(
                         flex: 7,
@@ -617,6 +620,7 @@ class _ShiftPageState extends State<ShiftPage> {
                         ]),
                       ),
                     ]),
+                    ),
                   ),
       ),
     ]);
@@ -781,9 +785,10 @@ class _ShiftPageState extends State<ShiftPage> {
         const Text('餐饮构成', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
         if ((double.tryParse('${stats['canyin']}') ?? 0) > 0 || (double.tryParse('${stats['lingshou']}') ?? 0) > 0) ...[
-          // v3.3.313b 修正标签：后端 canyin=堂食营业额（wx_table_order）、lingshou=零售营业额（wx_order）
-          _kvRow(Icons.restaurant, const Color(0xFFF97316), '堂食营业额', '¥${Fmt.money(stats['canyin'])}'),
-          _kvRow(Icons.storefront_outlined, PosTheme.green, '零售营业额', '¥${Fmt.money(stats['lingshou'])}'),
+          // v3.3.313f 商户口径命名：canyin(wx_table_order)=开台营业额、lingshou(wx_order)=堂食营业额
+          // （堂食模式快收单落 wx_order、开台/外卖/直结落 wx_table_order，按落表位置命名）
+          _kvRow(Icons.restaurant, const Color(0xFFF97316), '开台营业额', '¥${Fmt.money(stats['canyin'])}'),
+          _kvRow(Icons.storefront_outlined, PosTheme.green, '堂食营业额', '¥${Fmt.money(stats['lingshou'])}'),
         ],
         // 开台统计（v3.3.313b）：就餐中桌台 + 未结算金额
         if (kaitaiIng > 0 || kaitaiAmount > 0) ...[
@@ -803,11 +808,7 @@ class _ShiftPageState extends State<ShiftPage> {
     return AppCard(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          const Text('优惠与退款', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-          const Spacer(),
-          const Text('退款不计入统计', style: TextStyle(fontSize: 12, color: PosTheme.textHint)),
-        ]),
+        const Text('优惠与退款', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
         const SizedBox(height: 14),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: _adjCol(Icons.confirmation_number_outlined, const Color(0xFFF97316), '优惠券', couponTotal, '$couponCount 张')),
@@ -820,8 +821,9 @@ class _ShiftPageState extends State<ShiftPage> {
     );
   }
 
-  /// 退款列（v3.3.293f）：金额/笔数不计入统计，固定显示「不计入统计」
-  static Widget _refundCol() {
+  /// 退款列（v3.3.313f）：显示退款金额 + 笔数（不再显示「不计入统计」灰字）
+  Widget _refundCol() {
+    final has = refundCount > 0 || refundAmount > 0;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Container(
@@ -833,7 +835,9 @@ class _ShiftPageState extends State<ShiftPage> {
         const Flexible(child: Text('退款', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
       ]),
       const SizedBox(height: 9),
-      const Text('不计入统计', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: PosTheme.textHint)),
+      Text('−¥${Fmt.money(refundAmount)}', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: has ? PosTheme.red : PosTheme.textMain)),
+      const SizedBox(height: 4),
+      Text('$refundCount 笔', style: const TextStyle(fontSize: 11, color: PosTheme.textHint)),
     ]);
   }
 
@@ -943,24 +947,64 @@ class _ShiftPageState extends State<ShiftPage> {
   }
 
   // ---------- 右栏：打印（点击打印自动提交本页数据到云端，v3.3.293f） ----------
+  // v3.3.313f：卡片拉伸填满右栏剩余高度（IntrinsicHeight + stretch），按钮间距加大
   Widget _printCard() {
-    return AppCard(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (cloudOn)
-          BigButton('云打印交班单', onTap: _cloudPrintShift, height: 50),
-        if (cloudOn && usbOn) const SizedBox(height: 9),
-        if (usbOn)
-          BigButton('USB打印交班单', onTap: _usbPrintShift,
-              color: const Color(0xFFF2F3F7), textColor: PosTheme.textSub,
-              height: cloudOn ? 46 : 50),
-        if (!cloudOn && !usbOn)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Text('云打印与 USB 打印均已关闭（设置 → 云打印机 / USB小票打印机），开启后才能打印交班单',
-                style: TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
+    Widget fillBtn(String label, {VoidCallback? onTap, required Color color, required Color textColor}) {
+      return InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(26),
+        child: Container(
+          height: double.infinity,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(26)),
+          child: Text(label, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: textColor)),
+        ),
+      );
+    }
+
+    Widget body;
+    if (cloudOn && usbOn) {
+      // 双通道：两个按钮平分剩余高度，间距加大
+      body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(child: fillBtn('云打印', onTap: _cloudPrintShift, color: PosTheme.accent, textColor: Colors.white)),
+        const SizedBox(height: 16),
+        Expanded(child: fillBtn('打印', onTap: _usbPrintShift,
+            color: const Color(0xFFF2F3F7), textColor: PosTheme.textSub)),
+      ]);
+    } else if (cloudOn) {
+      body = Column(children: [
+        Expanded(child: Center(
+          child: SizedBox(
+            width: double.infinity, height: 56,
+            child: fillBtn('云打印', onTap: _cloudPrintShift, color: PosTheme.accent, textColor: Colors.white),
           ),
-      ]),
+        )),
+      ]);
+    } else if (usbOn) {
+      body = Column(children: [
+        Expanded(child: Center(
+          child: SizedBox(
+            width: double.infinity, height: 56,
+            child: fillBtn('打印', onTap: _usbPrintShift, color: const Color(0xFFF2F3F7), textColor: PosTheme.textSub),
+          ),
+        )),
+      ]);
+    } else {
+      body = Column(children: [
+        const SizedBox(height: 12),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 8),
+          child: Text('云打印与 USB 打印均已关闭（设置 → 云打印机 / USB小票打印机），开启后才能打印交班单',
+              style: TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
+        ),
+        const SizedBox(height: 12),
+      ]);
+    }
+    return Expanded(
+      child: AppCard(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+        child: body,
+      ),
     );
   }
 }
