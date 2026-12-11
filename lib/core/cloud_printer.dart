@@ -654,9 +654,11 @@ class CloudPrinter {
     sb.writeln('--------------------------------');
     for (final g in cart) {
       final note = '${g['remark'] ?? ''}'.trim();
-      sb.writeln('${g['goods_name']}');
+      // 赠品行（v3.3.318）：unit_price=0 且 remark=赠送，行首 [赠] 标记
+      final isGift = (double.tryParse('${g['unit_price']}') ?? 0) <= 0 && note.contains('赠送');
+      sb.writeln('${isGift ? '[赠] ' : ''}${g['goods_name']}');
       sb.writeln('  ¥${Fmt.money(g['unit_price'])} x${g['quantity']}   ¥${Fmt.money((double.tryParse('${g['unit_price']}') ?? 0) * (int.tryParse('${g['quantity']}') ?? 0))}');
-      if (note.isNotEmpty) sb.writeln('  做法: $note');
+      if (note.isNotEmpty && !isGift) sb.writeln('  做法: $note');
     }
     sb.writeln('--------------------------------');
     sb.writeln('菜品合计: ¥${Fmt.money(goodsTotal)}');

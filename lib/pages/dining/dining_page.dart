@@ -1828,23 +1828,66 @@ class _TableBillDialogState extends State<_TableBillDialog> {
   /// 保存后做法随「传后厨」一起打到后厨单（后厨票做法行必打）
   /// 赠送菜品（v3.3.316）：账单行点「赠」→ 选数量 → 追加同菜 0 元赠品行
   /// （unit_price=0，后端明细原样存，结账不计金额；小票打 [赠] 行，受打印开关控制）
+  /// 赠送（v3.3.318 改版）：从已点数量中赠送——原收费行退 n 件（免掉这部分钱），
+  /// 再追加同菜 0 元赠品行（unit_price=0 remark=赠送，后端 addxc 放行 0 元赠品行、
+  /// is_xiachu=1 免传后厨：菜已在原单里，赠送不再让后厨重做）
   Future<void> _giftDish(Map b) async {
     final name = '${b['goods_title']}';
+    final total = int.tryParse('${b['quantity']}') ?? 0;
+    final refunded = int.tryParse('${b['refund_num']}') ?? 0;
+    final can = total - refunded;
+    if (can <= 0) return;
+    if ('${b['order_id']}' != '0') {
+      toast(context, '已结算菜品不能赠送，请走订单退款', error: true);
+      return;
+    }
+    final price = double.tryParse('${b['unit_price']}') ?? 0;
     final n = await showDialog<int>(
       context: context,
-      builder: (ctx) => _GiftQtyDialog(name: name),
+      builder: (ctx) => _GiftQtyDialog(name: name, max: can),
     );
     if (n == null || n <= 0 || !mounted) return;
-    final ok = await _pushDishes([{
-      'goods_id': b['goods_id'],
-      'goods_name': name,
-      'goods_image': '${b['goods_image'] ?? ''}',
-      'unit_price': 0, // 赠送=0 元行（账单/小票按价格判定赠标）
-      'quantity': n,
-      'cat_id': '${b['cat_id'] ?? ''}',
-      'remark': '赠送',
-    }], label: '赠送 $name×$n');
-    if (ok && mounted) toast(context, '已赠送 $name×$n');
+    loadingDialog(context, '赠送中…');
+    // ① 原收费行按件退（复用退菜接口：refund_num 累加、sub_total 按剩余件数重算）
+    int left = n;
+    String? err;
+    try {
+      final raws = b['_items'] is List ? (b['_items'] as List) : [b];
+      for (final raw in raws) {
+        if (left <= 0) break;
+        final remain = (int.tryParse('${(raw as Map)['quantity']}') ?? 0) - (int.tryParse('${raw['refund_num']}') ?? 0);
+        if (remain <= 0) continue;
+        final t = left > remain ? remain : left;
+        final r = await Api.tableRetreatDish(
+          wenxunId: Session.wenxunId,
+          kaitaiId: widget.kaitaiId,
+          itemId: int.tryParse('${raw['id']}') ?? 0,
+          num: t,
+        );
+        if ('${r['code']}' != '200') {
+          err = '${r['msg'] ?? '赠送失败'}';
+          break;
+        }
+        left -= t;
+      }
+      if (err == null && left > 0) err = '赠送失败，请重试';
+      if (err != null) throw ApiError(err);
+      if (!mounted) return;
+      Navigator.pop(context); // 关外层 loading，_pushDishes 自带 loading
+      // ② 追加同菜 0 元赠品行（_pushDishes 内部重拉账单）
+      await _pushDishes([{
+        'goods_id': b['goods_id'],
+        'goods_name': name,
+        'goods_image': '${b['goods_image'] ?? ''}',
+        'unit_price': 0, // 赠送=0 元行（账单/小票按价格判定赠标，后端按 remark=赠送 放行）
+        'quantity': n,
+        'cat_id': '${b['cat_id'] ?? ''}',
+        'remark': '赠送',
+      }], label: '赠送 $name×$n（免收 ¥${Fmt.money(price * n)}）');
+    } on ApiError catch (e) {
+      if (mounted) Navigator.pop(context); // loading
+      if (mounted) toast(context, e.message, error: true);
+    }
   }
 
   Future<void> _editZuofa(Map b) async {
@@ -3579,22 +3622,30 @@ class _PreorderDialogState extends State<_PreorderDialog> {
                                         child: Text('¥${Fmt.money((double.tryParse('${b['unit_price']}') ?? 0) * (int.tryParse('${b['quantity']}') ?? 0))}',
                                             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700), textAlign: TextAlign.right)),
                                     const SizedBox(width: 6),
-                                    // 赠送（v3.3.316）：预点餐本地追加同菜 0 元赠品行
+                                    // 赠送（v3.3.318 改版）：预点餐从已点数量中赠送——原行减 n（减完移除）+ 追加 0 元赠品行
                                     if ((double.tryParse('${b['unit_price']}') ?? 0) > 0)
                                       InkWell(
                                         onTap: () async {
                                           final n = await showDialog<int>(
                                             context: context,
-                                            builder: (ctx) => _GiftQtyDialog(name: '${b['goods_title']}'),
+                                            builder: (ctx) => _GiftQtyDialog(name: '${b['goods_title']}', max: int.tryParse('${b['quantity']}') ?? 1),
                                           );
                                           if (n == null || n <= 0 || !mounted) return;
-                                          setState(() => bill.add({
-                                                ...b,
-                                                'goods_title': '${b['goods_title']}',
-                                                'unit_price': 0,
-                                                'quantity': n,
-                                                'remark': '赠送',
-                                              }));
+                                          setState(() {
+                                            final q = (int.tryParse('${b['quantity']}') ?? 0) - n;
+                                            if (q <= 0) {
+                                              bill.removeAt(i);
+                                            } else {
+                                              bill[i]['quantity'] = q;
+                                            }
+                                            bill.add({
+                                              ...b,
+                                              'goods_title': '${b['goods_title']}',
+                                              'unit_price': 0,
+                                              'quantity': n,
+                                              'remark': '赠送',
+                                            });
+                                          });
                                         },
                                         borderRadius: BorderRadius.circular(16),
                                         child: Container(width: 32, height: 32, alignment: Alignment.center,
@@ -4708,7 +4759,8 @@ Future<void> prefetchDiningSpecs(List dishes, {void Function()? onUpdated}) asyn
 /// 赠送数量选择（v3.3.316）：步进 1~99，确定返回数量，取消返回 null
 class _GiftQtyDialog extends StatefulWidget {
   final String name;
-  const _GiftQtyDialog({required this.name});
+  final int max; // 最多可赠件数（= 未退已点件数，v3.3.318 赠送从已点数量中免单）
+  const _GiftQtyDialog({required this.name, this.max = 99});
 
   @override
   State<_GiftQtyDialog> createState() => _GiftQtyDialogState();
@@ -4727,7 +4779,10 @@ class _GiftQtyDialogState extends State<_GiftQtyDialog> {
         Text('赠送 · ${widget.name}', maxLines: 1, overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
-        const Text('赠送菜品按 0 元计，不计入结账金额', style: TextStyle(fontSize: 12, color: PosTheme.textHint)),
+        Text(widget.max >= 99
+            ? '赠送菜品按 0 元计，不计入结账金额'
+            : '赠送件免收金额，结账时从已点中扣除（最多可赠 ${widget.max} 件）',
+            style: const TextStyle(fontSize: 12, color: PosTheme.textHint), textAlign: TextAlign.center),
         const SizedBox(height: 16),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           InkWell(
@@ -4742,7 +4797,7 @@ class _GiftQtyDialogState extends State<_GiftQtyDialog> {
               decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: PosTheme.line)),
               child: Text('$n', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800))),
           InkWell(
-            onTap: () { if (n < 99) setState(() => n += 1); },
+            onTap: () { if (n < widget.max) setState(() => n += 1); },
             borderRadius: BorderRadius.circular(10),
             child: Container(width: 52, height: 52, alignment: Alignment.center,
                 decoration: BoxDecoration(color: const Color(0xFFFFF1F0), borderRadius: BorderRadius.circular(10)),
