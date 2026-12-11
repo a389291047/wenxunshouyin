@@ -52,11 +52,13 @@ Future<void> diningPrintKitchenRouted({
   final cfgs = await PrinterRoute.printerCfgs(wid);
   final kitchens = cfgs.entries.where((e) => e.value.role == 'kitchen').toList();
   final kt = await PrinterRoute.kitchenTicketOpts(wid); // 后厨明细行开关（v3.3.135 云端配置）
+  final giftOn = await PrintPrefs.on('dininggift'); // 赠送菜品显示开关（v3.3.316）
   String ticket(List<Map<String, dynamic>> cart, {String font = ''}) => CloudPrinter.kitchenTicket(
       tableTitle: tableTitle, tableQuyu: tableQuyu, cart: cart,
       isAdd: isAdd, title: title, remark: remark, font: font,
       showTable: kt['table'] ?? true, showTime: kt['time'] ?? true,
-      showStaff: kt['staff'] ?? true, showCount: kt['count'] ?? true);
+      showStaff: kt['staff'] ?? true, showCount: kt['count'] ?? true,
+      showGift: giftOn);
   final futures = <Future>[];
   final taken = <Map<String, dynamic>>[]; // 已被分类绑定的菜
   void emit(String code, PrinterCfg cfg, List<Map<String, dynamic>> list) {
@@ -135,9 +137,10 @@ Future<void> diningPrintFrontRouted({
   final wid = '${Session.wenxunId}';
   final cfgs = await PrinterRoute.printerCfgs(wid);
   final fronts = cfgs.entries.where((e) => e.value.role == 'front').toList();
+  final giftOn = await PrintPrefs.on('dininggift'); // 赠送菜品显示开关（v3.3.316）
   String ticket(List<Map<String, dynamic>> cart, {String font = ''}) => CloudPrinter.kitchenTicket(
       tableTitle: tableTitle, tableQuyu: tableQuyu, cart: cart,
-      isAdd: isAdd, title: title, remark: remark, font: font);
+      isAdd: isAdd, title: title, remark: remark, font: font, showGift: giftOn);
   final futures = <Future>[];
   if (fronts.isEmpty) {
     futures.add(CloudPrinter.printFront(ticket(items)));
@@ -1823,6 +1826,27 @@ class _TableBillDialogState extends State<_TableBillDialog> {
 
   /// 修改做法（v3.3.141）：账单行「做」按钮，仅未传后厨的明细可改
   /// 保存后做法随「传后厨」一起打到后厨单（后厨票做法行必打）
+  /// 赠送菜品（v3.3.316）：账单行点「赠」→ 选数量 → 追加同菜 0 元赠品行
+  /// （unit_price=0，后端明细原样存，结账不计金额；小票打 [赠] 行，受打印开关控制）
+  Future<void> _giftDish(Map b) async {
+    final name = '${b['goods_title']}';
+    final n = await showDialog<int>(
+      context: context,
+      builder: (ctx) => _GiftQtyDialog(name: name),
+    );
+    if (n == null || n <= 0 || !mounted) return;
+    final ok = await _pushDishes([{
+      'goods_id': b['goods_id'],
+      'goods_name': name,
+      'goods_image': '${b['goods_image'] ?? ''}',
+      'unit_price': 0, // 赠送=0 元行（账单/小票按价格判定赠标）
+      'quantity': n,
+      'cat_id': '${b['cat_id'] ?? ''}',
+      'remark': '赠送',
+    }], label: '赠送 $name×$n');
+    if (ok && mounted) toast(context, '已赠送 $name×$n');
+  }
+
   Future<void> _editZuofa(Map b) async {
     final note = await showDialog<String>(
       context: context,
@@ -2878,6 +2902,11 @@ class _TableBillDialogState extends State<_TableBillDialog> {
                 const SizedBox(width: 6),
                 _miniTag('加菜', const Color(0xFFFFF8EC), PosTheme.amber),
               ],
+              // v3.3.316 赠送菜品：0 元行显示「赠」徽标
+              if ((double.tryParse('${b['unit_price']}') ?? 0) <= 0) ...[
+                const SizedBox(width: 6),
+                _miniTag('赠', const Color(0xFFFFF1F0), PosTheme.red),
+              ],
               if (refunded > 0) ...[
                 const SizedBox(width: 6),
                 _miniTag(allBack ? '已退' : '已退$refunded', const Color(0xFFFFF1F0), PosTheme.red),
@@ -2903,6 +2932,10 @@ class _TableBillDialogState extends State<_TableBillDialog> {
               _rowBtn('做', const Color(0xFFFFF8EC), PosTheme.amber, onTap: () => _editZuofa(b)),
               const SizedBox(width: 5),
             ],
+            // 赠送（v3.3.316）：追加同菜 0 元赠品行，可设数量
+            if ((double.tryParse('${b['unit_price']}') ?? 0) > 0)
+              _rowBtn('赠', const Color(0xFFFFF1F0), PosTheme.red, onTap: () => _giftDish(b)),
+            const SizedBox(width: 5),
             _rowBtn('催', const Color(0xFFF0F6FF), PosTheme.blue, onTap: () => _urge(b)),
             const SizedBox(width: 5),
             _rowBtn(isChu ? '取消' : '划', isChu ? const Color(0xFFF2F3F7) : const Color(0xFFEDFFF5), isChu ? PosTheme.textSub : PosTheme.green, onTap: () => _chuhua(b)),
@@ -2910,7 +2943,7 @@ class _TableBillDialogState extends State<_TableBillDialog> {
             _rowBtn('退', const Color(0xFFFFF1F0), PosTheme.red, onTap: () => _retreat(b)),
           ])
         else
-          const SizedBox(width: 143),
+          const SizedBox(width: 180),
       ]),
     );
   }
@@ -3531,7 +3564,10 @@ class _PreorderDialogState extends State<_PreorderDialog> {
                                         Text('${b['goods_title']}', maxLines: 1, overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
                                         const SizedBox(height: 2),
-                                        Text('¥${Fmt.money(b['unit_price'])}', style: const TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
+                                        // 赠送行价格显示「赠送」（v3.3.316）
+                                        Text((double.tryParse('${b['unit_price']}') ?? 0) <= 0
+                                            ? '赠送'
+                                            : '¥${Fmt.money(b['unit_price'])}', style: const TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
                                       ]),
                                     ),
                                     _qtyBtn(Icons.remove, () => _changeQty(i, -1)),
@@ -3543,6 +3579,29 @@ class _PreorderDialogState extends State<_PreorderDialog> {
                                         child: Text('¥${Fmt.money((double.tryParse('${b['unit_price']}') ?? 0) * (int.tryParse('${b['quantity']}') ?? 0))}',
                                             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700), textAlign: TextAlign.right)),
                                     const SizedBox(width: 6),
+                                    // 赠送（v3.3.316）：预点餐本地追加同菜 0 元赠品行
+                                    if ((double.tryParse('${b['unit_price']}') ?? 0) > 0)
+                                      InkWell(
+                                        onTap: () async {
+                                          final n = await showDialog<int>(
+                                            context: context,
+                                            builder: (ctx) => _GiftQtyDialog(name: '${b['goods_title']}'),
+                                          );
+                                          if (n == null || n <= 0 || !mounted) return;
+                                          setState(() => bill.add({
+                                                ...b,
+                                                'goods_title': '${b['goods_title']}',
+                                                'unit_price': 0,
+                                                'quantity': n,
+                                                'remark': '赠送',
+                                              }));
+                                        },
+                                        borderRadius: BorderRadius.circular(16),
+                                        child: Container(width: 32, height: 32, alignment: Alignment.center,
+                                            decoration: BoxDecoration(color: const Color(0xFFFFF1F0), borderRadius: BorderRadius.circular(16)),
+                                            child: const Text('赠', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PosTheme.red))),
+                                      ),
+                                    const SizedBox(width: 4),
                                     // 单个菜品删除（v3.3.205）：预点餐还没下厨，直接移出清单
                                     InkWell(
                                       onTap: () => setState(() => bill.removeAt(i)),
@@ -4646,6 +4705,63 @@ Future<void> prefetchDiningSpecs(List dishes, {void Function()? onUpdated}) asyn
 ///   specs  [{id, name, amount, stock, code, value_ids}]  SKU 组合明细
 ///   groups [{id, title, values:[{id, name}]}]            规格维度分组
 /// groups 为空（维度表异常）时退化为平铺 SKU 列表。回传仍是匹配到的 SKU Map，调用方无感。
+/// 赠送数量选择（v3.3.316）：步进 1~99，确定返回数量，取消返回 null
+class _GiftQtyDialog extends StatefulWidget {
+  final String name;
+  const _GiftQtyDialog({required this.name});
+
+  @override
+  State<_GiftQtyDialog> createState() => _GiftQtyDialogState();
+}
+
+class _GiftQtyDialogState extends State<_GiftQtyDialog> {
+  int n = 1;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+      content: SizedBox(width: 300, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('赠送 · ${widget.name}', maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        const Text('赠送菜品按 0 元计，不计入结账金额', style: TextStyle(fontSize: 12, color: PosTheme.textHint)),
+        const SizedBox(height: 16),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          InkWell(
+            onTap: () { if (n > 1) setState(() => n -= 1); },
+            borderRadius: BorderRadius.circular(10),
+            child: Container(width: 52, height: 52, alignment: Alignment.center,
+                decoration: BoxDecoration(color: const Color(0xFFF2F3F7), borderRadius: BorderRadius.circular(10)),
+                child: const Icon(Icons.remove, size: 22, color: PosTheme.textSub)),
+          ),
+          Container(width: 110, height: 52, alignment: Alignment.center,
+              margin: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: PosTheme.line)),
+              child: Text('$n', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800))),
+          InkWell(
+            onTap: () { if (n < 99) setState(() => n += 1); },
+            borderRadius: BorderRadius.circular(10),
+            child: Container(width: 52, height: 52, alignment: Alignment.center,
+                decoration: BoxDecoration(color: const Color(0xFFFFF1F0), borderRadius: BorderRadius.circular(10)),
+                child: const Icon(Icons.add, size: 22, color: PosTheme.red)),
+          ),
+        ]),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+        ElevatedButton(
+          onPressed: () => Navigator.pop(context, n),
+          style: ElevatedButton.styleFrom(backgroundColor: PosTheme.accent, foregroundColor: Colors.white),
+          child: const Text('确认赠送'),
+        ),
+      ],
+    );
+  }
+}
+
 class DiningSkuPickerDialog extends StatefulWidget {
   final Map goods;
   final List<String> imgs;

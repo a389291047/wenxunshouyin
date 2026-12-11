@@ -178,19 +178,24 @@ class CloudPrinter {
     bool showTime = true,
     bool showStaff = true,
     bool showCount = true,
+    // v3.3.316 赠送菜品：unit_price==0 的行视为赠送（[赠] 前缀，同名分开不与收费菜合并）；
+    // showGift=false 时赠品行整行不打（设置 → 小票打印设置 → 赠送菜品 开关控制）
+    bool showGift = true,
   }) {
-    // 同名同做法合并数量（v3.3.71：做法不同不合并，分行走菜）
+    // 同名同做法合并数量（v3.3.71：做法不同不合并，分行走菜；赠品行单独分组 v3.3.316）
     final merged = <String, Map<String, dynamic>>{};
     for (final g in cart) {
       final name = '${g['goods_name'] ?? g['goods_title'] ?? g['name'] ?? ''}';
       final note = '${g['remark'] ?? ''}'.trim();
       final qty = int.tryParse('${g['quantity']}') ?? 0;
       if (name.isEmpty || qty <= 0) continue;
-      final key = '$name|$note';
+      final isGift = (double.tryParse('${g['unit_price'] ?? g['price'] ?? 0}') ?? 0) <= 0;
+      if (isGift && !showGift) continue; // 赠送显示开关关闭：赠品行整行不打
+      final key = '$name|$note|$isGift';
       if (merged.containsKey(key)) {
         merged[key]!['quantity'] = (merged[key]!['quantity'] as int) + qty;
       } else {
-        merged[key] = {'goods_name': name, 'remark': note, 'quantity': qty};
+        merged[key] = {'goods_name': name, 'remark': note, 'quantity': qty, 'gift': isGift};
       }
     }
     String f(String line) => font.isEmpty ? line : '<${font.toUpperCase()}>$line</${font.toUpperCase()}>';
@@ -206,9 +211,9 @@ class CloudPrinter {
     merged.forEach((_, g) {
       final qty = g['quantity'] as int;
       count += qty;
-      sb.writeln(f('${g['goods_name']}  x$qty'));
+      sb.writeln(f("${g['gift'] == true ? '[赠] ' : ''}${g['goods_name']}  x$qty"));
       final note = '${g['remark'] ?? ''}'.trim();
-      if (note.isNotEmpty) sb.writeln(f('  <<$note>>'));
+      if (note.isNotEmpty && g['gift'] != true) sb.writeln(f('  <<$note>>'));
     });
     sb.writeln('--------------------------------');
     if (showCount) sb.writeln(f('合计件数: $count'));

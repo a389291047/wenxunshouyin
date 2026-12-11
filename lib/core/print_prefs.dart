@@ -51,6 +51,8 @@ class PrintPrefs {
      'members': 'queue', 'preview': 'queue'},
     {'label': '消费账单（预打）', 'desc': '账单「消费单」按钮，只记单不结算；「设置」可选菜品是否显示价格',
      'members': 'xiaofei', 'preview': 'xiaofei'},
+    {'label': '赠送菜品', 'desc': '后厨/前台票打印赠送菜品行（[赠] 标记）；关闭后赠送菜不打',
+     'members': 'dininggift', 'preview': 'dininggift'},
   ];
 
   /// 合并组开关状态：全部成员开才显示开

@@ -604,6 +604,14 @@ class _SettingsPageState extends State<SettingsPage> {
           showPrice: await PrintPrefs.xiaofeiShowPrice(),
           totalNocode: 1200.00, totalAll: 194.00 + 1200.00,
         );
+      case 'dininggift':
+        // 赠送菜品样票（v3.3.316）：跟随赠送显示开关
+        return CloudPrinter.kitchenTicket(tableTitle: '大厅8', tableQuyu: '大厅', title: '后厨单', cart: [
+          {'goods_id': 1, 'goods_name': '水煮牛肉', 'quantity': 1, 'remark': '少辣'},
+          {'goods_id': 2, 'goods_name': '清蒸鲈鱼', 'quantity': 1},
+          {'goods_id': 3, 'goods_name': '西瓜果盘', 'unit_price': 0, 'quantity': 1, 'remark': '赠送'},
+          {'goods_name': '米饭', 'quantity': 4},
+        ], showGift: await PrintPrefs.on('dininggift'));
       case 'front':
         return CloudPrinter.kitchenTicket(tableTitle: '大厅8', tableQuyu: '大厅', cart: [
           {'goods_name': '水煮牛肉', 'quantity': 1, 'remark': '少辣'},
