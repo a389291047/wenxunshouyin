@@ -17,6 +17,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # GitHub 2026-12 更新 windows-latest 镜像后 Git Bash 环境不再自带 unzip，
+      # flutter-action 的 setup.sh 解压 Flutter SDK zip 时报 exit 127（unzip: command not found）。
+      # 这里先补装 Info-ZIP 到 PATH（choco bin 目录默认在 PATH 中）。
+      - name: Ensure unzip on PATH
+        shell: pwsh
+        run: |
+          choco install unzip -y --no-progress
+          & unzip -v 2>&1 | Select-Object -First 1
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
