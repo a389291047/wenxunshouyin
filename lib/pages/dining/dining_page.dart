@@ -1828,9 +1828,8 @@ class _TableBillDialogState extends State<_TableBillDialog> {
   /// 保存后做法随「传后厨」一起打到后厨单（后厨票做法行必打）
   /// 赠送菜品（v3.3.316）：账单行点「赠」→ 选数量 → 追加同菜 0 元赠品行
   /// （unit_price=0，后端明细原样存，结账不计金额；小票打 [赠] 行，受打印开关控制）
-  /// 赠送（v3.3.318 改版）：从已点数量中赠送——原收费行退 n 件（免掉这部分钱），
-  /// 再追加同菜 0 元赠品行（unit_price=0 remark=赠送，后端 addxc 放行 0 元赠品行、
-  /// is_xiachu=1 免传后厨：菜已在原单里，赠送不再让后厨重做）
+  /// 赠送（v3.3.318d）：从已点数量中赠送——后端 gift 接口把收费行拆出 n 件为 0 元
+  /// 赠品行（非退菜，无已退痕迹）；1 件直接整行变赠送，多件则收费行剩 n-a 件 + 单独赠品行
   Future<void> _giftDish(Map b) async {
     final name = '${b['goods_title']}';
     final total = int.tryParse('${b['quantity']}') ?? 0;
@@ -1838,7 +1837,7 @@ class _TableBillDialogState extends State<_TableBillDialog> {
     final can = total - refunded;
     if (can <= 0) return;
     if ('${b['order_id']}' != '0') {
-      toast(context, '已结算菜品不能赠送，请走订单退款', error: true);
+      toast(context, '已结算菜品不能赠送', error: true);
       return;
     }
     final price = double.tryParse('${b['unit_price']}') ?? 0;
@@ -1848,7 +1847,7 @@ class _TableBillDialogState extends State<_TableBillDialog> {
     );
     if (n == null || n <= 0 || !mounted) return;
     loadingDialog(context, '赠送中…');
-    // ① 原收费行按件退（复用退菜接口：refund_num 累加、sub_total 按剩余件数重算）
+    // 合并行：按 _items 原始明细依次分摊赠件数（与退菜同模式）
     int left = n;
     String? err;
     try {
@@ -1858,7 +1857,7 @@ class _TableBillDialogState extends State<_TableBillDialog> {
         final remain = (int.tryParse('${(raw as Map)['quantity']}') ?? 0) - (int.tryParse('${raw['refund_num']}') ?? 0);
         if (remain <= 0) continue;
         final t = left > remain ? remain : left;
-        final r = await Api.tableRetreatDish(
+        final r = await Api.tableGift(
           wenxunId: Session.wenxunId,
           kaitaiId: widget.kaitaiId,
           itemId: int.tryParse('${raw['id']}') ?? 0,
@@ -1871,19 +1870,68 @@ class _TableBillDialogState extends State<_TableBillDialog> {
         left -= t;
       }
       if (err == null && left > 0) err = '赠送失败，请重试';
-      if (err != null) throw ApiError(err);
       if (!mounted) return;
-      Navigator.pop(context); // 关外层 loading，_pushDishes 自带 loading
-      // ② 追加同菜 0 元赠品行（_pushDishes 内部重拉账单）
-      await _pushDishes([{
-        'goods_id': b['goods_id'],
-        'goods_name': name,
-        'goods_image': '${b['goods_image'] ?? ''}',
-        'unit_price': 0, // 赠送=0 元行（账单/小票按价格判定赠标，后端按 remark=赠送 放行）
-        'quantity': n,
-        'cat_id': '${b['cat_id'] ?? ''}',
-        'remark': '赠送',
-      }], label: '赠送 $name×$n（免收 ¥${Fmt.money(price * n)}）');
+      Navigator.pop(context); // loading
+      if (err != null) {
+        toast(context, err, error: true);
+      } else {
+        toast(context, '已赠送 $name×$n（免收 ¥${Fmt.money(price * n)}）');
+        _loadBill();
+      }
+    } on ApiError catch (e) {
+      if (mounted) Navigator.pop(context); // loading
+      if (mounted) toast(context, e.message, error: true);
+    }
+  }
+
+  /// 取消赠送（v3.3.318d）：赠品行并回同菜收费行/恢复原价（防误点可撤销）
+  Future<void> _giftCancel(Map b) async {
+    final name = '${b['goods_title']}';
+    if ('${b['order_id']}' != '0') {
+      toast(context, '已结算菜品不能取消赠送', error: true);
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: Container(width: 380, padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('取消赠送 · $name', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700), textAlign: TextAlign.center),
+          const SizedBox(height: 8),
+          const Text('赠送件将恢复原价计入账单', style: const TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
+          const SizedBox(height: 18),
+          Row(children: [
+            Expanded(child: BigButton('再想想', onTap: () => Navigator.pop(_, false), color: const Color(0xFFF5F6FA), textColor: PosTheme.textSub, height: 46)),
+            const SizedBox(width: 10),
+            Expanded(child: BigButton('取消赠送', onTap: () => Navigator.pop(_, true), color: PosTheme.accent, height: 46)),
+          ]),
+        ])),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    loadingDialog(context, '取消赠送中…');
+    String? err;
+    try {
+      final raws = b['_items'] is List ? (b['_items'] as List) : [b];
+      for (final raw in raws) {
+        final r = await Api.tableGiftCancel(
+          wenxunId: Session.wenxunId,
+          kaitaiId: widget.kaitaiId,
+          itemId: int.tryParse('${(raw as Map)['id']}') ?? 0,
+        );
+        if ('${r['code']}' != '200') {
+          err = '${r['msg'] ?? '取消赠送失败'}';
+          break;
+        }
+      }
+      if (!mounted) return;
+      Navigator.pop(context); // loading
+      if (err != null) {
+        toast(context, err, error: true);
+      } else {
+        toast(context, '已取消赠送：$name');
+        _loadBill();
+      }
     } on ApiError catch (e) {
       if (mounted) Navigator.pop(context); // loading
       if (mounted) toast(context, e.message, error: true);
@@ -2926,6 +2974,8 @@ class _TableBillDialogState extends State<_TableBillDialog> {
     final isChu = '${b['is_chu'] ?? 0}' == '1';
     final note = '${b['remark'] ?? ''}'.trim();
     final unsettled = '${b['order_id']}' == '0';
+    // 赠品行（v3.3.318d）：0 元 + remark 以「赠送」开头；副标题显红色「赠送」不打做法
+    final isGiftRow = (double.tryParse('${b['unit_price']}') ?? 0) <= 0 && note.contains('赠送');
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(children: [
@@ -2954,28 +3004,38 @@ class _TableBillDialogState extends State<_TableBillDialog> {
                 const SizedBox(width: 6),
                 _miniTag(allBack ? '已退' : '已退$refunded', const Color(0xFFFFF1F0), PosTheme.red),
               ],
-              if (isChu) ...[
+              if (isChu && !isGiftRow) ...[
                 const SizedBox(width: 6),
                 _miniTag('已出', const Color(0xFFEDFFF5), PosTheme.green),
               ],
             ]),
             const SizedBox(height: 2),
-            Text('¥${Fmt.money(b['unit_price'])} ×${total - refunded}${total > 1 ? '/$total' : ''}${note.isNotEmpty ? ' · 做法:$note' : ''}',
-                maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
+            if (isGiftRow)
+              Text('¥0 ×${total - refunded}${total > 1 ? '/$total' : ''} · 赠送',
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12.5, color: PosTheme.red))
+            else
+              Text('¥${Fmt.money(b['unit_price'])} ×${total - refunded}${total > 1 ? '/$total' : ''}${note.isNotEmpty ? ' · 做法:$note' : ''}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12.5, color: PosTheme.textHint)),
           ]),
         ),
         Text('¥${Fmt.money(b['sub_total'])}', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700,
             color: allBack ? PosTheme.textHint : PosTheme.textMain)),
         const SizedBox(width: 10),
-        // 操作列：做（未传后厨可改做法）/ 催菜 / 划菜 / 退菜（仅未结算且有剩余件数）
-        if (!allBack && unsettled)
+        // 操作列：做（未传后厨可改做法）/ 赠送 / 催菜 / 划菜 / 退菜（仅未结算且有剩余件数）
+        // 赠品行只显示「取消赠」（v3.3.318d：防误点可撤销，其余操作隐藏）
+        if (isGiftRow && unsettled)
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            _rowBtn('取消赠', const Color(0xFFF2F3F7), PosTheme.textSub, onTap: () => _giftCancel(b)),
+          ])
+        else if (!allBack && unsettled) ...[
           Row(mainAxisSize: MainAxisSize.min, children: [
             if ('${b['is_xiachu'] ?? 1}' != '1') ...[
               _rowBtn('做', const Color(0xFFFFF8EC), PosTheme.amber, onTap: () => _editZuofa(b)),
               const SizedBox(width: 5),
             ],
-            // 赠送（v3.3.316）：追加同菜 0 元赠品行，可设数量
+            // 赠送（v3.3.318d）：从已点中拆 n 件为 0 元赠品行
             if ((double.tryParse('${b['unit_price']}') ?? 0) > 0)
               _rowBtn('赠', const Color(0xFFFFF1F0), PosTheme.red, onTap: () => _giftDish(b)),
             const SizedBox(width: 5),
@@ -2985,7 +3045,7 @@ class _TableBillDialogState extends State<_TableBillDialog> {
             const SizedBox(width: 5),
             _rowBtn('退', const Color(0xFFFFF1F0), PosTheme.red, onTap: () => _retreat(b)),
           ])
-        else
+        ] else
           const SizedBox(width: 180),
       ]),
     );
@@ -3622,7 +3682,7 @@ class _PreorderDialogState extends State<_PreorderDialog> {
                                         child: Text('¥${Fmt.money((double.tryParse('${b['unit_price']}') ?? 0) * (int.tryParse('${b['quantity']}') ?? 0))}',
                                             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700), textAlign: TextAlign.right)),
                                     const SizedBox(width: 6),
-                                    // 赠送（v3.3.318 改版）：预点餐从已点数量中赠送——原行减 n（减完移除）+ 追加 0 元赠品行
+                                    // 赠送（v3.3.318d）：预点餐本地拆行——原行减 n（减完移除）+ 单独 0 元赠品行（记原价便于取消赠送）
                                     if ((double.tryParse('${b['unit_price']}') ?? 0) > 0)
                                       InkWell(
                                         onTap: () async {
@@ -3633,17 +3693,19 @@ class _PreorderDialogState extends State<_PreorderDialog> {
                                           if (n == null || n <= 0 || !mounted) return;
                                           setState(() {
                                             final q = (int.tryParse('${b['quantity']}') ?? 0) - n;
+                                            final Map<String, dynamic> origin = Map<String, dynamic>.from(b);
                                             if (q <= 0) {
                                               bill.removeAt(i);
                                             } else {
                                               bill[i]['quantity'] = q;
                                             }
                                             bill.add({
-                                              ...b,
-                                              'goods_title': '${b['goods_title']}',
+                                              ...origin,
+                                              'goods_title': '${origin['goods_title']}',
                                               'unit_price': 0,
                                               'quantity': n,
                                               'remark': '赠送',
+                                              '_origin_price': origin['unit_price'], // 取消赠送恢复原价
                                             });
                                           });
                                         },
@@ -3651,6 +3713,36 @@ class _PreorderDialogState extends State<_PreorderDialog> {
                                         child: Container(width: 32, height: 32, alignment: Alignment.center,
                                             decoration: BoxDecoration(color: const Color(0xFFFFF1F0), borderRadius: BorderRadius.circular(16)),
                                             child: const Text('赠', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PosTheme.red))),
+                                      )
+                                    else if ((double.tryParse('${b['unit_price']}') ?? 0) <= 0 && '${b['remark'] ?? ''}'.contains('赠送'))
+                                      // 取消赠送（v3.3.318d）：本地赠行恢复原价并回（找不到收费行则原价复原）
+                                      InkWell(
+                                        onTap: () {
+                                          final n = int.tryParse('${b['quantity']}') ?? 0;
+                                          final originPrice = double.tryParse('${b['_origin_price']}') ?? 0;
+                                          setState(() {
+                                            bill.removeAt(i);
+                                            if (originPrice <= 0) return;
+                                            final idx = bill.indexWhere((e) =>
+                                                '${e['goods_title']}' == '${b['goods_title']}' &&
+                                                (double.tryParse('${e['unit_price']}') ?? 0) > 0 &&
+                                                !('${e['remark'] ?? ''}'.contains('赠送')));
+                                            if (idx >= 0) {
+                                              bill[idx]['quantity'] = (int.tryParse('${bill[idx]['quantity']}') ?? 0) + n;
+                                            } else {
+                                              bill.add({
+                                                ...b,
+                                                'unit_price': originPrice,
+                                                'quantity': n,
+                                                'remark': '',
+                                              });
+                                            }
+                                          });
+                                        },
+                                        borderRadius: BorderRadius.circular(16),
+                                        child: Container(width: 32, height: 32, alignment: Alignment.center,
+                                            decoration: BoxDecoration(color: const Color(0xFFF2F3F7), borderRadius: BorderRadius.circular(16)),
+                                            child: const Text('↺', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: PosTheme.textSub))),
                                       ),
                                     const SizedBox(width: 4),
                                     // 单个菜品删除（v3.3.205）：预点餐还没下厨，直接移出清单

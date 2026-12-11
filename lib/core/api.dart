@@ -1324,6 +1324,34 @@ class Api {
     });
   }
 
+  /// 赠送（v3.3.318d）：从收费行拆出 num 件为 0 元赠品行（非退菜，无已退痕迹）
+  static Future<Map<String, dynamic>> tableGift({
+    required int wenxunId,
+    required String kaitaiId,
+    required int itemId,
+    required int num,
+  }) async {
+    return post('/api/tableorder/gift', {
+      'wenxun_id': wenxunId,
+      'kaitai_id': kaitaiId,
+      'item_id': itemId,
+      'num': num,
+    });
+  }
+
+  /// 取消赠送（v3.3.318d）：赠品行并回同菜收费行/恢复原价
+  static Future<Map<String, dynamic>> tableGiftCancel({
+    required int wenxunId,
+    required String kaitaiId,
+    required int itemId,
+  }) async {
+    return post('/api/tableorder/giftCancel', {
+      'wenxun_id': wenxunId,
+      'kaitai_id': kaitaiId,
+      'item_id': itemId,
+    });
+  }
+
   /// 出品划菜（itemId=0 时该桌全部划菜，v3.3.71）
   static Future<Map<String, dynamic>> tableChuhua({
     required int wenxunId,
