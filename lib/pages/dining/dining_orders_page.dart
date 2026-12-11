@@ -621,16 +621,34 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
             const SizedBox(height: 6),
             ..._mergedGoods(goods).map((g) {
               final qty = double.tryParse('${g['quantity']}') ?? 0;
+              // 赠品行（v3.3.320）：0 元 + 备注含「赠送」，与结算小票 [赠] 口径一致
+              final isGift = (double.tryParse('${g['unit_price']}') ?? 0) <= 0 &&
+                  '${g['remark'] ?? ''}'.contains('赠送');
               return Padding(
               padding: const EdgeInsets.symmetric(vertical: 5),
               child: Row(children: [
-                Expanded(child: Text('${g['goods_title']}',
-                    style: const TextStyle(fontSize: 14), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                Expanded(child: Row(children: [
+                  Flexible(child: Text('${g['goods_title']}',
+                      style: TextStyle(fontSize: 14, color: isGift ? PosTheme.textSub : null),
+                      maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  if (isGift) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF1F0),
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: const Text('赠',
+                          style: TextStyle(fontSize: 11, color: PosTheme.red, fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                ])),
                 Text('¥${Fmt.money(g['unit_price'])} ×${_qtyFmt(qty)}',
-                    style: const TextStyle(fontSize: 12.5, color: PosTheme.textSub)),
+                    style: TextStyle(fontSize: 12.5, color: isGift ? PosTheme.red : PosTheme.textSub)),
                 const SizedBox(width: 12),
                 SizedBox(width: 64, child: Text('¥${Fmt.money(g['sub_total'])}',
-                    textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w600))),
+                    textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.w600, color: isGift ? PosTheme.red : null))),
               ]),
             );
             }),
