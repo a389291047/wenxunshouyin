@@ -664,6 +664,8 @@ class _OrderDetailPanelState extends State<OrderDetailPanel> {
     final refundedQty = refundedGoods[idx] ?? 0;
     final fully = refundedQty >= totalQty && totalQty > 0;
     final partly = refundedQty > 0 && !fully;
+    // 赠品行（v3.3.318e）：0 元 + 备注含「赠送」，与结算小票 [赠] 口径一致
+    final isGiftRow = _price(g) <= 0 && '${g['remark'] ?? g['note'] ?? ''}'.contains('赠送');
     // 触屏行高：内边距加大，行与行细分隔线（v3.3.215）
     return Container(
       decoration: BoxDecoration(
@@ -697,6 +699,19 @@ class _OrderDetailPanelState extends State<OrderDetailPanel> {
                         decorationThickness: 2),
                     maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
+              // 赠送徽标（v3.3.318e）：0 元赠品行显示红「赠」，与账单/小票一致
+              if (isGiftRow && !fully) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF1F0),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: const Text('赠',
+                      style: TextStyle(fontSize: 11, color: PosTheme.red, fontWeight: FontWeight.w700)),
+                ),
+              ],
               if (fully) ...[
                 const SizedBox(width: 6),
                 Container(

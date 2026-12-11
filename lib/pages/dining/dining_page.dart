@@ -3024,10 +3024,10 @@ class _TableBillDialogState extends State<_TableBillDialog> {
             color: allBack ? PosTheme.textHint : PosTheme.textMain)),
         const SizedBox(width: 10),
         // 操作列：做（未传后厨可改做法）/ 赠送 / 催菜 / 划菜 / 退菜（仅未结算且有剩余件数）
-        // 赠品行只显示「取消赠」（v3.3.318d：防误点可撤销，其余操作隐藏）
+        // 赠行操作列在原「赠」位置显示「取消赠」（v3.3.318e：参考划菜「取消」样式，防误点可撤销）
         if (isGiftRow && unsettled)
           Row(mainAxisSize: MainAxisSize.min, children: [
-            _rowBtn('取消赠', const Color(0xFFF2F3F7), PosTheme.textSub, onTap: () => _giftCancel(b)),
+            _rowBtn('取消赠', const Color(0xFFF2F3F7), PosTheme.textSub, onTap: () => _giftCancel(b), width: 52),
           ])
         else if (!allBack && unsettled) ...[
           Row(mainAxisSize: MainAxisSize.min, children: [
@@ -3059,15 +3059,15 @@ class _TableBillDialogState extends State<_TableBillDialog> {
     );
   }
 
-  Widget _rowBtn(String text, Color bg, Color fg, {required VoidCallback onTap}) {
+  Widget _rowBtn(String text, Color bg, Color fg, {required VoidCallback onTap, double width = 32}) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        width: 32, height: 30,
+        width: width, height: 30,
         alignment: Alignment.center,
         decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
-        child: Text(text, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: fg)),
+        child: Text(text, maxLines: 1, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: fg)),
       ),
     );
   }
