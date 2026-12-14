@@ -481,8 +481,15 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   maxLines: 1, overflow: TextOverflow.ellipsis)),
               const SizedBox(width: 6),
-              // 挂账未核销：实心红标签（醒目），其余走普通状态标签
-              if (_gzPending(o))
+              // 挂账未核销：实心红标签（醒目），审批中琥珀标签（v3.3.321），其余走普通状态标签
+              if (_gzPending(o) && (int.tryParse('${o['gz_approve_status']}') ?? 0) == 1)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                  decoration: BoxDecoration(color: PosTheme.amber, borderRadius: BorderRadius.circular(6)),
+                  child: const Text('挂账 · 审批中',
+                      style: TextStyle(fontSize: 11.5, color: Colors.white, fontWeight: FontWeight.w700)),
+                )
+              else if (_gzPending(o))
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                   decoration: BoxDecoration(color: PosTheme.red, borderRadius: BorderRadius.circular(6)),
@@ -566,6 +573,8 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
     final refundable = double.tryParse('${o['final_total'] ?? 0}') ?? 0;
     final canRefund = (refundable - refunded) > 0 &&
         '${o['order_status']}' == '1' && '${o['payment_status']}' == '1';
+    // 挂账审批状态（v3.3.321：0未提交 1审批中 2已通过 3已驳回）
+    final gzAs = int.tryParse('${o['gz_approve_status']}') ?? 0;
     return AppCard(
       key: ValueKey('dining_${o['id']}'),
       padding: EdgeInsets.zero,
@@ -614,6 +623,14 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
                 _kvRow('挂账状态', '未核销 · 待收款', valueColor: PosTheme.red)
               else
                 _kvRow('挂账状态', '已核销', valueColor: PosTheme.green),
+              // 审批状态（v3.3.321：0未提交 1审批中 2已通过 3已驳回）
+              if (_gzPending(o) && gzAs == 1)
+                _kvRow('审批状态', '审批中（小程序端审批）', valueColor: PosTheme.amber),
+              if (_gzPending(o) && gzAs == 3)
+                _kvRow(
+                    '审批状态',
+                    '已驳回${('${o['gz_approve_note'] ?? ''}'.trim().isNotEmpty ? '：${o['gz_approve_note']}' : '')}',
+                    valueColor: PosTheme.red),
             ],
             if (refunded > 0) _kvRow('已退款', '¥${Fmt.money(refunded)}', valueColor: PosTheme.red),
             const SizedBox(height: 8),
@@ -691,7 +708,20 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
               border: Border(top: BorderSide(color: PosTheme.line)),
             ),
             // v3.3.292f：零售同款一排按钮（重打/退款/开发票，无图标）；可退金额并入退款按钮文案
+            // 挂账未核销：首位显示审批按钮（v3.3.321：提交审批→审批中禁点→驳回后重新提交审批）
             child: Row(children: [
+              if (_gzPending(o)) ...[
+                Expanded(
+                  child: gzAs == 1
+                      ? BigButton('审批中', onTap: null,
+                          color: const Color(0xFFF2F3F7), textColor: PosTheme.textHint,
+                          height: 46, fontSize: 15.5)
+                      : BigButton(gzAs == 3 ? '重新提交审批' : '提交审批',
+                          onTap: () => _gzApproveSubmit(o),
+                          color: PosTheme.accent, height: 46, fontSize: 15.5),
+                ),
+                const SizedBox(width: 8),
+              ],
               Expanded(
                 child: BigButton('重打', onTap: () => _reprintDining(o),
                     height: 46, fontSize: 15.5),
@@ -778,6 +808,30 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
         Expanded(child: Text(v, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: valueColor ?? PosTheme.textMain))),
       ]),
     );
+  }
+
+  /// 挂账提交审批（v3.3.321）：提交后小程序端审批，通过=核销已结算，驳回=可重新提交
+  Future<void> _gzApproveSubmit(Map o) async {
+    final gid = int.tryParse('${o['guazhang_id']}') ?? 0;
+    if (gid <= 0) {
+      toast(context, '未找到挂账台账记录，无法提交审批', error: true);
+      return;
+    }
+    loadingDialog(context, '提交审批中…');
+    try {
+      final r = await Api.gzApproveSubmit(id: gid);
+      if (!mounted) return;
+      Navigator.pop(context); // loading
+      if ('${r['code']}' == '200') {
+        toast(context, '已提交审批，请在小程序「挂账」页审批');
+        _load();
+      } else {
+        toast(context, '${r['msg'] ?? '提交失败'}', error: true);
+      }
+    } on ApiError catch (e) {
+      if (mounted) Navigator.pop(context);
+      if (mounted) toast(context, e.message, error: true);
+    }
   }
 
   /// 重打堂食小票（v3.3.87；v3.3.281 改「重打」，小票统一「结账单」+ 第N次打印）

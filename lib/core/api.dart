@@ -1829,6 +1829,16 @@ class Api {
     });
   }
 
+  /// 挂账提交审批（v3.3.321）：提交后小程序端审批，通过=核销已结算，驳回=可重新提交
+  static Future<Map<String, dynamic>> gzApproveSubmit({required int id}) {
+    return post('/shouyin/canyin/gzApproveSubmit', {
+      'wenxun_id': Session.wenxunId,
+      'id': id,
+      'operator_id': Session.staffId,
+      'operator_name': Session.staffName,
+    });
+  }
+
   /// 堂食订单列表（分页）
   static Future<Map<String, dynamic>> diningOrders(
       int wenxunId, int page, int limit, int? status) async {
