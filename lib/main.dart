@@ -32,6 +32,11 @@ Future<void> main(List<String> args) async {
 
 Future<void> _main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // v3.3.324 紧急兼容：老收银机（Win7/根证书库长期不更新）不认识 Let's Encrypt
+  // 新根体系（YR1/YR2/Root YR），TLS 握手失败导致登录不上（浏览器能补链所以能开站）。
+  // 仅对商户 API 域名放开系统证书链校验——badCertificateCallback 校验 host，
+  // 其余域名行为不变；证书本身没问题时回调根本不会触发。
+  HttpOverrides.global = _ApiTrustOverride();
   FlutterError.onError = (details) async {
     await BootLog.write('FlutterError: ${details.exception}\n${details.stack}');
   };
@@ -275,5 +280,16 @@ class _WenxunPosAppState extends State<WenxunPosApp> {
         );
       },
     );
+  }
+}
+
+/// v3.3.324 老收银机证书兜底：仅 shop.wx-zf.com 域名信任所有证书链
+/// （覆盖根证书库过旧导致的握手失败），其他域名仍走系统严格校验
+class _ApiTrustOverride extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    final client = super.createHttpClient(context);
+    client.badCertificateCallback = (cert, host, port) => host == 'shop.wx-zf.com';
+    return client;
   }
 }
