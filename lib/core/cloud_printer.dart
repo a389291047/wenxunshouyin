@@ -119,6 +119,37 @@ class CloudPrinter {
     return printCloud(content); // printCloud 内部已按绑定的前台机优先
   }
 
+  /// 预结单等前台出票（v3.3.323）：USB/蓝牙优先出票；USB 未出票时云打印兜底；
+  /// 云不可用（开关关闭/无启用中的云打印机）时静默跳过——不再报「云打印已关闭」，
+  /// 也不影响 USB 已出的票。什么都没打出来时返回 {'skipped': true} 供调用方提示。
+  static Future<Map<String, dynamic>> printFrontSmart(String content, {String? machineCode}) async {
+    if (await UsbPrinter.tryPrint(content)) return {};
+    if (await BtPrinter.tryPrint(content)) return {};
+    if (!await enabled()) return {'skipped': true};
+    final List all = await list();
+    final usable = all.where((p) =>
+        '${p['status']}' == '1' &&
+        '${p['machine_code']}'.isNotEmpty).toList();
+    if (usable.isEmpty) return {'skipped': true}; // 无云打印机：静默不打印（v3.3.323）
+    final code = (machineCode == null || machineCode.isEmpty) ? '' : machineCode;
+    if (code.isNotEmpty) {
+      return Api.cloudPrint(
+        wenxunId: Session.wenxunId,
+        machineCode: code,
+        content: content,
+      );
+    }
+    // 绑定的前台机优先（v3.3.130 起 print_type 已废弃），其次第一台
+    final frontCodes = await PrinterRoute.roleCodes('${Session.wenxunId}', 'front');
+    final p = usable.firstWhere((x) => frontCodes.contains('${x['machine_code']}'),
+        orElse: () => usable.first);
+    return Api.cloudPrint(
+      wenxunId: Session.wenxunId,
+      machineCode: '${p['machine_code']}',
+      content: content,
+    );
+  }
+
   /// 预约单模板（v3.3.139）：顾客扫码提交预约后出单备菜核对（默认发前台/收银机）。
   /// items 行字段：goods_name / goods_title、unit_price、quantity、sub_total（preorderList 下发结构）
   static String preorderTicket({

@@ -2517,7 +2517,7 @@ class _TableBillDialogState extends State<_TableBillDialog> {
     if (!mounted) return;
     await showDialog(
       context: context,
-      builder: (_) => ReceiptPreviewDialog(title: '预结单', content: content, machineCode: code),
+      builder: (_) => ReceiptPreviewDialog(title: '预结单', content: content, machineCode: code, usbFirst: true),
     );
   }
 

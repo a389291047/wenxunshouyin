@@ -44,8 +44,12 @@ class ReceiptPreviewDialog extends StatefulWidget {
   /// 回调参数 = 当前纸型是否 80mm（v3.3.311c，用于按纸宽选打印内容）
   final String? actionLabel;
   final Future<dynamic> Function(bool wide)? onAction;
+
+  /// USB 优先打印（v3.3.323，预结单用）：打印按钮 USB/蓝牙优先，云打印兜底，
+  /// 云不可用时静默跳过（不报「云打印已关闭」）；false = 默认纯云打印（原行为）
+  final bool usbFirst;
   const ReceiptPreviewDialog({super.key, required this.title, required this.content, this.machineCode = '', this.content80,
-      this.actionLabel, this.onAction});
+      this.actionLabel, this.onAction, this.usbFirst = false});
 
   @override
   State<ReceiptPreviewDialog> createState() => _ReceiptPreviewDialogState();
@@ -82,9 +86,20 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
     if (printing) return;
     setState(() => printing = true);
     try {
-      await CloudPrinter.printFront(_activeContent, machineCode: widget.machineCode);
-      if (!mounted) return;
-      toast(context, '已发送打印');
+      if (widget.usbFirst) {
+        // v3.3.323 预结单：USB/蓝牙优先，云兜底且不可用静默跳过（不报「开启云打印」）
+        final r = await CloudPrinter.printFrontSmart(_activeContent, machineCode: widget.machineCode);
+        if (!mounted) return;
+        if (r['skipped'] == true) {
+          toast(context, '没有可用的打印机（USB/蓝牙未出票，云打印不可用）', error: true);
+        } else {
+          toast(context, '已发送打印');
+        }
+      } else {
+        await CloudPrinter.printFront(_activeContent, machineCode: widget.machineCode);
+        if (!mounted) return;
+        toast(context, '已发送打印');
+      }
     } on ApiError catch (e) {
       if (mounted) toast(context, e.message, error: true);
     } catch (e) {
