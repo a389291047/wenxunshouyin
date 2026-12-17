@@ -44,6 +44,11 @@ class _WeighDialogState extends State<WeighDialog> {
   bool scaleStable = true; // 最近一帧稳定位
   bool connected = false; // 真正读到重量才算连上 → 显示绿色图标
 
+  // v3.3.325 回零判定：拿掉货物后秤有零点漂移残留尾数（如 0.002kg），
+  // 低于阈值视为空秤自动归零，不再显示尾数重量（真称不出 5g 以下的货）
+  static const _zeroKg = 0.005;
+  bool _hadRealWeight = false; // 本次弹窗内称到过真重量（含预填），才有资格自动归零
+
   @override
   void initState() {
     super.initState();
@@ -52,6 +57,7 @@ class _WeighDialogState extends State<WeighDialog> {
       var s = widget.initial.toStringAsFixed(3);
       s = s.replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
       input = s;
+      _hadRealWeight = true; // 改重量场景：拿掉货物同样允许自动归零（v3.3.325）
     }
     _initScale();
   }
@@ -105,18 +111,31 @@ class _WeighDialogState extends State<WeighDialog> {
   }
 
   void _onScaleKg(ScaleFrame f) {
-    if (!mounted || f.kg <= 0) return;
+    if (!mounted) return;
     final kg = f.kg;
-    final w = _kgToUnit(kg);
-    setState(() {
-      connected = true;
-      scaleKg = kg;
-      scaleStable = f.stable;
-      // 秤读数直接填进「重量」框，收银员核对后点确认；已手动输金额时不动金额
-      if (!amountMode) {
-        input = w.toStringAsFixed(3);
-      }
-    });
+    if (kg > _zeroKg) {
+      _hadRealWeight = true;
+      final w = _kgToUnit(kg);
+      setState(() {
+        connected = true;
+        scaleKg = kg;
+        scaleStable = f.stable;
+        // 秤读数直接填进「重量」框，收银员核对后点确认；已手动输金额时不动金额
+        if (!amountMode) {
+          input = w.toStringAsFixed(3);
+        }
+      });
+      return;
+    }
+    // 空秤/尾数帧（≤5g）：称到过真重量后拿掉货物 → 自动归零，清掉残留尾数；
+    // 没称过则不动（避免打开弹窗瞬间清掉预填/手输值）
+    if (_hadRealWeight && !amountMode) {
+      setState(() {
+        scaleKg = 0;
+        scaleStable = f.stable;
+        input = '';
+      });
+    }
   }
 
   @override
