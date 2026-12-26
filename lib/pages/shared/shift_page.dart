@@ -153,6 +153,13 @@ class _ShiftPageState extends State<ShiftPage> {
                 final o = Map<String, dynamic>.from(raw as Map);
                 final st = '${o['settle_time'] ?? ''}';
                 if (!st.startsWith(today)) continue;
+                // v3.3.326 整单已退不计营业额/扫码/折线图（反结账退款后 refund_total≥实收，
+                // wx_table_order 无已退款状态列，按累计退款判断；部分退款照常计入）
+                final refT = double.tryParse('${o['refund_total'] ?? 0}') ?? 0;
+                final paid = (double.tryParse('${o['pay1_money'] ?? 0}') ?? 0) +
+                    (double.tryParse('${o['pay2_money'] ?? 0}') ?? 0) +
+                    (double.tryParse('${o['pay3_money'] ?? 0}') ?? 0);
+                if (refT > 0.004 && paid > 0 && refT >= paid - 0.004) continue;
                 zy += double.tryParse('${o['final_total'] ?? 0}') ?? 0;
                 bs++;
                 final h = (st.length >= 13 ? int.tryParse(st.substring(11, 13)) : -1) ?? -1;
@@ -201,6 +208,13 @@ class _ShiftPageState extends State<ShiftPage> {
           for (final o in orders) {
             final ct = '${o['create_time'] ?? ''}';
             if (ct.startsWith(today)) {
+              // v3.3.326 整单已退不计营业额/扫码/折线图（退款成功 refund_status=2 或累计退款≥订单金额）
+              final refM = double.tryParse('${o['refund_amount'] ?? 0}') ?? 0;
+              final tot = double.tryParse('${o['total'] ?? 0}') ?? 0;
+              if ('${o['refund_status']}' == '2' ||
+                  (refM > 0.004 && tot > 0 && refM >= tot - 0.004)) {
+                continue;
+              }
               // 顶部汇总累计（与折线图同一批单、同一支付方式口径）
               final a0 = double.tryParse('${o['total'] ?? 0}') ?? 0;
               final p0 = '${o['payment_method'] ?? ''}';
