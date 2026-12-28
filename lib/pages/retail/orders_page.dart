@@ -117,7 +117,7 @@ class _RetailOrdersPageState extends State<RetailOrdersPage> {
     if (tab == 2) return czFiltered;
     Iterable l = all.where((o) {
       final from = int.tryParse('${o['order_from']}') ?? 2;
-      return tab == 0 ? from == 2 : from == 1;
+      return tab == 0 ? from == 2 : (from == 1 && '${o['order_type'] ?? 'normal'}' != 'recharge'); // v3.3.294：充值单归充值订单页
     });
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);

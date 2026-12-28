@@ -124,7 +124,7 @@ class _DiningOrdersPageState extends State<DiningOrdersPage> {
         final r = await Api.ordersRange(Session.wenxunId, start: s, end: e);
         if (!mounted) return;
         setState(() {
-          xcxAll = r.where((o) => '${o['order_from']}' == '1').toList();
+          xcxAll = r.where((o) => '${o['order_from']}' == '1' && '${o['order_type'] ?? 'normal'}' != 'recharge').toList(); // v3.3.294：充值单归充值订单页
           loading = false;
         });
         _ensureXcxSelected();

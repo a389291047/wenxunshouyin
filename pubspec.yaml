@@ -1,5 +1,5 @@
 name: wenxun
-version: 3.3.326+3626
+version: 3.3.327+3627
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
